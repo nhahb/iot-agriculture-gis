@@ -1,7 +1,9 @@
 const cron = require('node-cron');
 
-const deviceDataHistoryModel =
-    require('../model/deviceData.model');
+const deviceDataHistoryModel = require('../model/deviceData.model');
+const refreshTokenModel = require('../model/refreshToken.model');
+const notificationModel = require('../model/notification.model');
+const pumpLogModel = require('../model/pumpLog.model');
 
 const padNumber = (value) => {
     return String(value).padStart(2, '0');
@@ -132,25 +134,45 @@ const startHistoryAggregationJob = () => {
         }
     );
 
+    const runDatabaseCleanup = async () => {
+        try {
+            const [realtimeRes, hourlyRes, tokenRes, notifRes, pumpRes] =
+                await Promise.all([
+                    deviceDataHistoryModel.cleanupOldRealtimeData(7),
+                    deviceDataHistoryModel.cleanupOldHourlyData(90),
+                    refreshTokenModel.cleanupExpiredRefreshTokens(),
+                    notificationModel.cleanupOldReadNotifications(30),
+                    pumpLogModel.cleanupOldPumpLogs(90),
+                ]);
+
+            console.log('[DB Cleanup] Completed:', {
+                realtimeDeleted: realtimeRes.affectedRows,
+                hourlyDeleted: hourlyRes.affectedRows,
+                expiredTokensDeleted: tokenRes.affectedRows,
+                readNotificationsDeleted: notifRes.affectedRows,
+                pumpLogsDeleted: pumpRes.affectedRows,
+            });
+        } catch (error) {
+            console.error('[DB Cleanup] Failed:', error.message);
+        }
+    };
+
+    // Chạy dọn dẹp DB mỗi 6 giờ (đảm bảo chạy đều ngay cả khi Render Free ngủ qua nửa đêm)
     cron.schedule(
-        '30 0 * * *',
-        async () => {
-            try {
-                const result = await deviceDataHistoryModel.cleanupOldRealtimeData(7);
-                console.log('[Realtime data cleanup] Deleted old rows:', result.affectedRows);
-            } catch (error) {
-                console.error('[Realtime data cleanup] Failed:', error);
-            }
-        },
+        '30 */6 * * *',
+        runDatabaseCleanup,
         {
-            name: 'daily-realtime-data-cleanup',
+            name: 'periodic-database-cleanup',
             timezone: 'Asia/Ho_Chi_Minh',
             noOverlap: true
         }
     );
 
+    // Chạy dọn 1 lần sau khi server khởi động 30 giây
+    setTimeout(runDatabaseCleanup, 30_000);
+
     console.log(
-        'History aggregation job initialized'
+        'History aggregation & DB cleanup jobs initialized'
     );
 };
 

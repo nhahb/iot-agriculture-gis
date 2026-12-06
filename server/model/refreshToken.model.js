@@ -58,10 +58,21 @@ const deleteUserRefreshToken = async (userId) => {
     return result;
 };
 
+const cleanupExpiredRefreshTokens = async () => {
+    const [result] = await pool.execute(
+        `
+        DELETE FROM refresh_tokens
+        WHERE expires_at < NOW()
+        `
+    );
+    return result;
+};
+
 module.exports = {
     findRefreshToken,
     findValidRefreshToken,
     saveRefreshToken,
     deleteRefreshToken,
     deleteUserRefreshToken,
+    cleanupExpiredRefreshTokens,
 };

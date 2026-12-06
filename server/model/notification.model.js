@@ -189,6 +189,19 @@ const deleteReadNotifications = async (userId) => {
   return result.affectedRows;
 };
 
+const cleanupOldReadNotifications = async (retentionDays = 30) => {
+  const days = Math.max(7, Number(retentionDays) || 30);
+  const [result] = await pool.execute(
+    `
+      DELETE FROM notifications
+      WHERE is_read = 1
+        AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+    `,
+    [days]
+  );
+  return result;
+};
+
 module.exports = {
   findLatestNotification,
   createNotification,
@@ -197,4 +210,5 @@ module.exports = {
   markAllNotificationsAsRead,
   deleteNotification,
   deleteReadNotifications,
+  cleanupOldReadNotifications,
 };

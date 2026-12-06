@@ -126,7 +126,20 @@ const findPumpLogsByDeviceId = async (deviceId, limit = 50) => {
   };
 };
 
+const cleanupOldPumpLogs = async (retentionDays = 90) => {
+  const days = Math.max(30, Number(retentionDays) || 90);
+  const [result] = await pool.execute(
+    `
+    DELETE FROM pump_logs
+    WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+    `,
+    [days]
+  );
+  return result;
+};
+
 module.exports = {
   recordPumpEvent,
   findPumpLogsByDeviceId,
+  cleanupOldPumpLogs,
 };
