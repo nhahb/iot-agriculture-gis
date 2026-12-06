@@ -25,7 +25,12 @@ app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 3000;
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+const RAW_CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+const ALLOWED_ORIGINS = RAW_CLIENT_ORIGIN.split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+const CLIENT_ORIGIN =
+  ALLOWED_ORIGINS.length === 1 ? ALLOWED_ORIGINS[0] : ALLOWED_ORIGINS;
 
 const corsOptions = {
   origin: CLIENT_ORIGIN,
