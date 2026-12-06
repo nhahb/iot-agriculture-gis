@@ -400,7 +400,7 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-paper">
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-paper">
       {/* Map */}
       <div ref={mapContainerRef} className="absolute inset-0 h-full w-full" />
 
@@ -452,7 +452,7 @@ const Dashboard = () => {
 
       {/* Unified Left Inspector Card (Field Info + Integrated Heatmap OR Create Device) */}
       {(selectedField || deviceCreateMode) && (
-        <div className="pointer-events-auto absolute left-14 top-4 z-30 w-80 max-w-[calc(100vw-4.5rem)] max-h-[calc(100vh-2rem)] overflow-y-auto">
+        <div className="pointer-events-auto absolute left-3 right-3 top-16 z-30 max-h-[44dvh] overflow-y-auto sm:left-14 sm:right-auto sm:top-4 sm:w-80 sm:max-h-[calc(100dvh-2rem)]">
           {deviceCreateMode ? (
             <DeviceCreatePanel
               deviceName={deviceName}
@@ -491,7 +491,7 @@ const Dashboard = () => {
 
       {/* Bottom Collapsible Device Dock */}
       {selectedField && !selectedDevice && (
-        <div className="pointer-events-auto absolute bottom-4 left-4 right-4 z-30 lg:left-[24rem] lg:right-[21.5rem]">
+        <div className="pointer-events-auto absolute bottom-16 left-3 right-3 z-30 md:bottom-4 md:left-4 md:right-4 lg:left-[24rem] lg:right-[21.5rem]">
           <DeviceDataPanel
             field={selectedField}
             devices={devices}

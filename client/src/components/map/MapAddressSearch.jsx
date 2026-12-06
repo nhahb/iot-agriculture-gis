@@ -260,11 +260,11 @@ const MapAddressSearch = ({ mapRef, onSelectAddress }) => {
   return (
     <div
       ref={containerRef}
-      className="pointer-events-auto absolute left-1/2 top-4 z-30 w-[calc(100vw-7.5rem)] max-w-md -translate-x-1/2"
+      className="pointer-events-auto absolute left-14 right-16 top-3 z-30 sm:left-1/2 sm:right-auto sm:top-4 sm:w-full sm:max-w-md sm:-translate-x-1/2"
     >
       <form
         onSubmit={handleSubmit}
-        className="furrow-entry flex items-center gap-1.5 rounded-pill border border-rule-strong bg-paper/95 px-3 py-1.5 shadow-md backdrop-blur"
+        className="furrow-entry flex items-center gap-1.5 rounded-pill border border-rule-strong bg-paper/95 px-2.5 py-1.5 shadow-md backdrop-blur sm:px-3"
       >
         {isSearching ? (
           <LoaderCircle className="size-4 shrink-0 animate-spin text-signal" />
@@ -279,7 +279,7 @@ const MapAddressSearch = ({ mapRef, onSelectAddress }) => {
             if (results.length > 0) setIsOpen(true);
           }}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm địa chỉ hoặc nhập tọa độ (lat, lng)…"
+          placeholder="Tìm địa chỉ hoặc tọa độ…"
           className="h-7 min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-ink-muted focus:outline-none sm:text-sm"
         />
 

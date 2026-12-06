@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { PanelRightClose, PanelRightOpen, MapPinned } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, MapPinned, X } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import { area as calculateArea } from "@turf/area";
 import { formatFieldArea } from "@/map/fieldLayers";
@@ -25,7 +25,9 @@ const FieldSidebar = ({
   selectedFieldId,
   setSelectedField,
 }) => {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(
+    () => typeof window !== "undefined" && window.innerWidth >= 1024
+  );
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredFields = useMemo(() => {
@@ -80,19 +82,32 @@ const FieldSidebar = ({
     });
 
     mapRef.current.fitBounds(bounds, {
-      padding: 60,
+      padding: window.innerWidth < 640 ? 36 : 60,
       duration: 1200,
       maxZoom: 16,
     });
+
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setIsSidebarOpen(false);
+    }
   };
 
   return (
     <>
+      {isSidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-scrim lg:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
       <button
         type="button"
         onClick={() => setIsSidebarOpen((previous) => !previous)}
-        className={`furrow-key absolute top-4 z-50 flex size-10 items-center justify-center text-ink transition-colors hover:bg-paper-3 ${
-          isSidebarOpen ? "right-[21rem]" : "right-4"
+        className={`furrow-key absolute top-3 z-50 flex size-10 items-center justify-center bg-paper/95 text-ink shadow-md backdrop-blur transition-all hover:bg-paper-3 sm:top-4 ${
+          isSidebarOpen
+            ? "right-3 lg:right-[21rem]"
+            : "right-3 sm:right-4"
         }`}
         aria-label={
           isSidebarOpen ? "Ẩn danh sách khu vực" : "Hiện danh sách khu vực"
@@ -109,7 +124,7 @@ const FieldSidebar = ({
       </button>
 
       <aside
-        className={`furrow-entry absolute bottom-4 right-4 top-4 z-40 flex w-80 flex-col overflow-hidden transition-transform duration-300 ease-out ${
+        className={`furrow-entry absolute bottom-3 right-3 top-3 z-40 flex w-[calc(100vw-1.5rem)] max-w-80 flex-col overflow-hidden transition-transform duration-300 ease-out sm:bottom-4 sm:right-4 sm:top-4 sm:w-80 ${
           isSidebarOpen
             ? "translate-x-0"
             : "translate-x-[calc(100%+1.5rem)]"
@@ -123,9 +138,19 @@ const FieldSidebar = ({
                 Danh sách khu vực
               </h2>
             </div>
-            <span className="num rounded-pill bg-paper-3 px-2 py-0.5 text-xs font-medium text-ink-2">
-              {filteredFields.length}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="num rounded-pill bg-paper-3 px-2 py-0.5 text-xs font-medium text-ink-2">
+                {filteredFields.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(false)}
+                className="rounded-pill p-1 text-ink-muted hover:bg-paper-3 hover:text-ink lg:hidden"
+                aria-label="Đóng danh sách khu vực"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
           </div>
 
           <FieldSearch value={searchQuery} onChange={setSearchQuery} />
