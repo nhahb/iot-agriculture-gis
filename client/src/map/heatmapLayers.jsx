@@ -25,11 +25,14 @@ const getMetricValue = (device, metric) => {
   if (!latestData) return null;
 
   if (metric === "soilAdc" || metric === "soilMoisture") {
-    const directPercent = Number(
-      latestData.soilMoisture ?? latestData.soil_moisture
-    );
-    if (Number.isFinite(directPercent)) {
-      return directPercent;
+    const rawPercent = latestData.soilMoisture ?? latestData.soil_moisture;
+    if (
+      rawPercent !== null &&
+      rawPercent !== undefined &&
+      rawPercent !== "" &&
+      Number.isFinite(Number(rawPercent))
+    ) {
+      return Number(rawPercent);
     }
     return convertSoilAdcToPercent(latestData.soilAdc ?? latestData.soil_adc);
   }

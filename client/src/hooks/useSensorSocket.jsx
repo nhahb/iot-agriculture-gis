@@ -45,6 +45,7 @@ const useSensorSocket = ({ fieldId, setDevices, setNotifications }) => {
               humidity: sensorData.humidity,
               heatIndexC: sensorData.heatIndexC,
               soilAdc: sensorData.soilAdc,
+              soilMoisture: sensorData.soilMoisture ?? null,
               created_at: sensorData.created_at,
             },
           };

@@ -182,6 +182,7 @@ const Device = () => {
               humidity: sensorData.humidity,
               heatIndexC: sensorData.heatIndexC,
               soilAdc: sensorData.soilAdc,
+              soilMoisture: sensorData.soilMoisture ?? null,
               created_at: sensorData.created_at,
             },
           };
@@ -526,19 +527,19 @@ const Device = () => {
               const statusLabel =
                 statusLabels[normalizedStatus] || "Offline";
 
-              const soilPercentage = Number.isFinite(
-                Number(
-                  latestData.soilMoisture ?? latestData.soil_moisture
-                )
-              )
-                ? Math.round(
-                    Number(
-                      latestData.soilMoisture ?? latestData.soil_moisture
+              const rawSoilMoisture =
+                latestData.soilMoisture ?? latestData.soil_moisture;
+              const soilPercentage =
+                rawSoilMoisture !== null &&
+                rawSoilMoisture !== undefined &&
+                rawSoilMoisture !== "" &&
+                Number.isFinite(Number(rawSoilMoisture))
+                  ? Math.round(
+                      Math.min(100, Math.max(0, Number(rawSoilMoisture)))
                     )
-                  )
-                : convertSoilAdcToPercent(
-                    latestData.soilAdc ?? latestData.soil_adc
-                  );
+                  : convertSoilAdcToPercent(
+                      latestData.soilAdc ?? latestData.soil_adc
+                    );
 
               const rawPumpStatus =
                 latestData.pumpStatus ??

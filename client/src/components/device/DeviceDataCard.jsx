@@ -75,7 +75,14 @@ const DeviceDataCard = ({
   const isOnline = normalizedStatus === "online";
 
   const soilAdc = latestData.soilAdc ?? latestData.soil_adc;
-  const soilPercentage = convertSoilAdcToPercent(soilAdc);
+  const rawSoilMoisture = latestData.soilMoisture ?? latestData.soil_moisture;
+  const soilPercentage =
+    rawSoilMoisture !== null &&
+    rawSoilMoisture !== undefined &&
+    rawSoilMoisture !== "" &&
+    Number.isFinite(Number(rawSoilMoisture))
+      ? Math.round(Math.min(100, Math.max(0, Number(rawSoilMoisture))))
+      : convertSoilAdcToPercent(soilAdc);
 
   const pumpStatus =
     latestData.pumpStatus ??
