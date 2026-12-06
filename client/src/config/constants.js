@@ -1,5 +1,8 @@
-export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:3000";
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:3000"
+).replace(/\/+$/, "");
 
 export const SOIL_DRY_ADC = 3200;
 export const SOIL_WET_ADC = 1300;
