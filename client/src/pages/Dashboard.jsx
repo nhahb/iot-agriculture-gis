@@ -28,6 +28,7 @@ import {
 
 const Dashboard = () => {
   const mapContainerRef = useRef(null);
+  const mapLoadedRef = useRef(false);
   const isEditingRef = useRef(false);
   const selectedFieldRef = useRef(null);
   const deviceCreateModeRef = useRef(false);
@@ -220,6 +221,16 @@ const Dashboard = () => {
     if (!mapRef.current || !drawRef.current) return;
 
     const map = mapRef.current;
+    const handleMapLoad = () => {
+      mapLoadedRef.current = true;
+    };
+
+    if (map.loaded() || map.isStyleLoaded()) {
+      mapLoadedRef.current = true;
+    } else {
+      map.once("load", handleMapLoad);
+    }
+
     map.on("draw.create", handleDrawCreate);
     map.on("draw.update", handleDrawUpdate);
     map.on("click", "fields-layer", handleFieldClick);
@@ -228,6 +239,7 @@ const Dashboard = () => {
     map.on("mouseleave", "devices-layer", handleDeviceMouseLeave);
 
     return () => {
+      map.off("load", handleMapLoad);
       map.off("draw.create", handleDrawCreate);
       map.off("draw.update", handleDrawUpdate);
       map.off("click", "fields-layer", handleFieldClick);
@@ -238,14 +250,23 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    if (!mapRef.current) return;
-    if (mapRef.current.isStyleLoaded()) {
-      updateFieldLayers(mapRef.current, fields);
-    } else {
-      mapRef.current.once("load", () => {
-        updateFieldLayers(mapRef.current, fields);
-      });
+    const map = mapRef.current;
+    if (!map) return;
+
+    const syncFields = () => {
+      mapLoadedRef.current = true;
+      updateFieldLayers(map, fields);
+    };
+
+    if (mapLoadedRef.current || map.loaded() || map.isStyleLoaded()) {
+      syncFields();
+      return;
     }
+
+    map.once("load", syncFields);
+    return () => {
+      map.off("load", syncFields);
+    };
   }, [fields]);
 
   useEffect(() => {
@@ -263,14 +284,23 @@ const Dashboard = () => {
   }, [selectedField]);
 
   useEffect(() => {
-    if (!mapRef.current) return;
-    if (mapRef.current.isStyleLoaded()) {
-      updateDeviceLayers(mapRef.current, devices);
-    } else {
-      mapRef.current.once("load", () => {
-        updateDeviceLayers(mapRef.current, devices);
-      });
+    const map = mapRef.current;
+    if (!map) return;
+
+    const syncDevices = () => {
+      mapLoadedRef.current = true;
+      updateDeviceLayers(map, devices);
+    };
+
+    if (mapLoadedRef.current || map.loaded() || map.isStyleLoaded()) {
+      syncDevices();
+      return;
     }
+
+    map.once("load", syncDevices);
+    return () => {
+      map.off("load", syncDevices);
+    };
   }, [selectedField, devices]);
 
   useEffect(() => {
@@ -278,6 +308,7 @@ const Dashboard = () => {
     if (!map) return;
 
     const renderHeatmap = () => {
+      mapLoadedRef.current = true;
       if (!heatmapEnabled || !selectedField) {
         removeSensorHeatmapLayer(map);
         setHeatmapInfo(null);
@@ -295,12 +326,12 @@ const Dashboard = () => {
       setHeatmapInfo(result);
     };
 
-    if (map.isStyleLoaded()) {
+    if (mapLoadedRef.current || map.loaded() || map.isStyleLoaded()) {
       renderHeatmap();
-    } else {
-      map.once("load", renderHeatmap);
+      return;
     }
 
+    map.once("load", renderHeatmap);
     return () => {
       map.off("load", renderHeatmap);
     };
