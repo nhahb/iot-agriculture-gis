@@ -163,9 +163,38 @@ const markAllNotificationsAsRead = async (
   return result.affectedRows;
 };
 
+const deleteNotification = async ({ notificationId, userId }) => {
+  const [result] = await pool.execute(
+    `
+      DELETE FROM notifications
+      WHERE id = ?
+        AND user_id = ?
+    `,
+    [notificationId, userId]
+  );
+
+  return result.affectedRows > 0;
+};
+
+const deleteReadNotifications = async (userId) => {
+  const [result] = await pool.execute(
+    `
+      DELETE FROM notifications
+      WHERE user_id = ?
+        AND is_read = 1
+    `,
+    [userId]
+  );
+
+  return result.affectedRows;
+};
+
 module.exports = {
   findLatestNotification,
   createNotification,
   findNotificationsByUserId,
-  markAllNotificationsAsRead
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+  deleteNotification,
+  deleteReadNotifications,
 };

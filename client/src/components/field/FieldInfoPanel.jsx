@@ -1,5 +1,7 @@
-
+import { useState } from "react";
 import {
+  ChevronDown,
+  ChevronUp,
   MapPinned,
   Pencil,
   Plus,
@@ -7,9 +9,34 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-
+import { area as calculateArea } from "@turf/area";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
+import ConfirmDialog from "../ui/confirm-dialog";
+import SensorHeatmapControl from "@/components/map/SensorHeatmapControl";
+import { formatFieldArea } from "@/map/fieldLayers";
+
+const getDisplayArea = (selectedField) => {
+  const props = selectedField?.properties || {};
+  if (props.areaLabel) return props.areaLabel;
+  if (Number(props.areaM2) > 0) return formatFieldArea(props.areaM2);
+  if (Number(props.area_m2) > 0) return formatFieldArea(props.area_m2);
+
+  if (selectedField?.geometry) {
+    try {
+      const areaM2 = calculateArea({
+        type: "Feature",
+        geometry: selectedField.geometry,
+        properties: {},
+      });
+      return formatFieldArea(areaM2);
+    } catch {
+      return "--";
+    }
+  }
+
+  return "--";
+};
 
 const FieldInfoPanel = ({
   drawRef,
@@ -21,19 +48,24 @@ const FieldInfoPanel = ({
   setDeviceCreateMode,
   setPendingDevicePoint,
   setFieldAddress,
+  heatmapEnabled,
+  setHeatmapEnabled,
+  heatmapMetric,
+  setHeatmapMetric,
+  heatmapAlgorithm,
+  setHeatmapAlgorithm,
+  heatmapInfo,
 }) => {
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+
   if (!selectedField) return null;
 
   const properties = selectedField.properties || {};
-
-  const fieldName =
-    properties.name || "Field chưa đặt tên";
-
-  const fieldAddress =
-    properties.address || "Chưa có địa chỉ";
-
-  const fieldArea =
-    properties.areaLabel || "89.92 ha";
+  const fieldName = properties.name || "Khu vực chưa đặt tên";
+  const fieldAddress = properties.address || "Chưa cập nhật địa chỉ";
+  const fieldArea = getDisplayArea(selectedField);
 
   const handleClose = () => {
     setSelectedField(null);
@@ -41,29 +73,22 @@ const FieldInfoPanel = ({
     setPendingDevicePoint(null);
   };
 
-  const handleDelete = async (feature) => {
-    if (!feature) return;
-
-    const name =
-      feature.properties?.name || "field này";
-
-    const isConfirm = window.confirm(
-      `Bạn có chắc chắn muốn xóa "${name}" không?`
-    );
-
-    if (!isConfirm) return;
-
+  const handleConfirmDelete = async () => {
     try {
-      await deleteField(feature.properties.id);
+      setIsDeleting(true);
+      await deleteField(properties.id);
 
+      setConfirmOpen(false);
       setSelectedField(null);
       setPendingDevicePoint(null);
       setDeviceCreateMode(false);
 
-      toast.success("Đã xóa field");
+      toast.success("Đã xóa khu vực canh tác");
     } catch (error) {
       console.error(error);
-      toast.error("Không thể xóa field");
+      toast.error("Không thể xóa khu vực");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -75,32 +100,21 @@ const FieldInfoPanel = ({
       return;
     }
 
-    /*
-     * Mapbox Draw nên nhận một GeoJSON Feature,
-     * thay vì chỉ truyền geometry.
-     */
     const editableFeature = {
       type: "Feature",
       properties: {},
       geometry: structuredClone(feature.geometry),
     };
 
-    const drawIds =
-      drawRef.current.add(editableFeature);
-
+    const drawIds = drawRef.current.add(editableFeature);
     const drawFeatureId = drawIds[0];
 
     drawRef.current.changeMode("direct_select", {
       featureId: drawFeatureId,
     });
 
-    setFieldName(
-      feature.properties?.name || ""
-    );
-
-    setFieldAddress(
-      feature.properties?.address || ""
-    );
+    setFieldName(feature.properties?.name || "");
+    setFieldAddress(feature.properties?.address || "");
 
     setEditingFeature({
       fieldId: feature.properties?.id,
@@ -122,159 +136,146 @@ const FieldInfoPanel = ({
 
     drawRef.current.changeMode("draw_point");
 
-    toast.info(
-      "Chọn một vị trí bên trong field để đặt thiết bị"
-    );
+    toast.info("Nhấp chọn một vị trí bên trong khu vực để đặt thiết bị");
   };
 
   return (
-    <section
-      className="
-        w-full overflow-hidden rounded-2xl
-        border border-zinc-800
-        bg-zinc-950/95 text-white
-        shadow-2xl shadow-black/40
-        backdrop-blur-xl
-      "
-    >
-      {/* HEADER */}
-      <header className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
-            <MapPinned className="size-4.5" />
-          </div>
-
-          <div className="min-w-0">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-              Field đang chọn
-            </p>
-
-            <h2
-              className="mt-0.5 truncate text-sm font-semibold text-zinc-100"
-              title={fieldName}
-            >
-              {fieldName}
-            </h2>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleClose}
-          aria-label="Đóng thông tin field"
-          className="
-            flex size-8 shrink-0 items-center justify-center
-            rounded-lg text-zinc-500
-            transition-colors
-            hover:bg-zinc-800 hover:text-zinc-100
-            focus-visible:outline-none
-            focus-visible:ring-2
-            focus-visible:ring-emerald-500/40
-          "
-        >
-          <X className="size-4" />
-        </button>
-      </header>
-
-      {/* FIELD INFORMATION */}
-      <div className="space-y-3 p-4">
-        <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
-            <div className="flex items-center gap-1.5 text-zinc-500">
-              <Ruler className="size-3.5" />
-
-              <span className="text-[10px] uppercase tracking-wide">
-                Diện tích
-              </span>
+    <>
+      <section className="furrow-entry w-full overflow-hidden text-ink">
+        {/* Furrow Waterproof Notebook Ink Header */}
+        <header className="flex items-center justify-between gap-2 bg-ink px-4 py-3 text-paper-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-pill bg-signal text-signal-ink">
+              <MapPinned className="size-4" />
             </div>
 
-            <p className="mt-1.5 truncate text-sm font-medium text-zinc-200">
-              {fieldArea}
-            </p>
+            <div className="min-w-0">
+              <h2
+                className="truncate font-display text-sm font-semibold text-paper-2"
+                title={fieldName}
+              >
+                {fieldName}
+              </h2>
+              <p className="num mt-0.5 text-xs text-paper-3 opacity-85">
+                Lô #{properties.id ?? "--"} ({fieldArea})
+              </p>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
-            <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-              Mã field
-            </p>
-
-            <p className="mt-1.5 truncate text-sm font-medium text-zinc-200">
-              #{properties.id ?? "--"}
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-zinc-500">
-            Địa chỉ
-          </p>
-
-          <p
-            className="mt-1.5 line-clamp-2 text-xs leading-5 text-zinc-300"
-            title={fieldAddress}
-          >
-            {fieldAddress}
-          </p>
-        </div>
-
-        {/* ACTIONS */}
-        <div className="space-y-2 pt-1">
-          <Button
-            type="button"
-            onClick={() =>
-              handleAddDevice(selectedField)
-            }
-            className="
-              h-9 w-full gap-2
-              bg-emerald-500 text-xs font-medium
-              text-zinc-950
-              hover:bg-emerald-400
-            "
-          >
-            <Plus className="size-4" />
-            Thêm thiết bị
-          </Button>
-
-          <div className="grid grid-cols-2 gap-2">
-            <Button
+          <div className="flex items-center gap-1">
+            <button
               type="button"
-              variant="outline"
-              onClick={() =>
-                handleEdit(selectedField)
-              }
-              className="
-                h-9 gap-2 border-zinc-700
-                bg-zinc-900 text-xs text-zinc-300
-                hover:bg-zinc-800 hover:text-white
-              "
+              onClick={() => setIsCollapsed((prev) => !prev)}
+              aria-label={isCollapsed ? "Mở rộng thông tin" : "Thu gọn thông tin"}
+              title={isCollapsed ? "Mở rộng" : "Thu gọn"}
+              className="flex size-7 shrink-0 items-center justify-center rounded-pill text-paper-3 transition-colors hover:bg-ink-2 hover:text-paper-2"
             >
-              <Pencil className="size-3.5" />
-              Chỉnh sửa
-            </Button>
+              {isCollapsed ? (
+                <ChevronDown className="size-4" />
+              ) : (
+                <ChevronUp className="size-4" />
+              )}
+            </button>
 
-            <Button
+            <button
               type="button"
-              variant="outline"
-              onClick={() =>
-                handleDelete(selectedField)
-              }
-              className="
-                h-9 gap-2
-                border-red-500/20
-                bg-red-500/5
-                text-xs text-red-400
-                hover:border-red-500/30
-                hover:bg-red-500/10
-                hover:text-red-300
-              "
+              onClick={handleClose}
+              aria-label="Đóng thông tin khu vực"
+              title="Bỏ chọn khu vực"
+              className="flex size-7 shrink-0 items-center justify-center rounded-pill text-paper-3 transition-colors hover:bg-ink-2 hover:text-paper-2"
             >
-              <Trash2 className="size-3.5" />
-              Xóa field
-            </Button>
+              <X className="size-4" />
+            </button>
           </div>
-        </div>
-      </div>
-    </section>
+        </header>
+
+        {!isCollapsed && (
+          <>
+            {/* Notebook Grid Field Cells */}
+            <div className="furrow-notebook space-y-3 p-4">
+              <div className="grid grid-cols-2 divide-x divide-rule overflow-hidden rounded-pill border border-rule-strong bg-paper-2">
+                <div className="p-2.5">
+                  <div className="flex items-center gap-1 text-xs text-ink-muted">
+                    <Ruler className="size-3 shrink-0" />
+                    <span>Diện tích</span>
+                  </div>
+                  <p className="num mt-1 truncate text-xs font-medium text-green">
+                    {fieldArea}
+                  </p>
+                </div>
+
+                <div className="p-2.5">
+                  <p className="text-xs text-ink-muted">Địa chỉ</p>
+                  <p
+                    className="mt-1 truncate text-xs font-medium text-ink"
+                    title={fieldAddress}
+                  >
+                    {fieldAddress}
+                  </p>
+                </div>
+              </div>
+
+              {/* Moulded Action Keys */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleAddDevice(selectedField)}
+                  className="furrow-key-primary h-8 gap-1 px-2 text-xs font-medium"
+                >
+                  <Plus className="size-3.5" />
+                  Thiết bị
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleEdit(selectedField)}
+                  className="furrow-key h-8 gap-1 px-2 text-xs font-medium hover:bg-paper-3"
+                >
+                  <Pencil className="size-3" />
+                  Sửa
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setConfirmOpen(true)}
+                  className="h-8 gap-1 rounded-pill border border-error-rule bg-error-soft px-2 text-xs font-medium text-error hover:opacity-90"
+                >
+                  <Trash2 className="size-3" />
+                  Xóa
+                </Button>
+              </div>
+            </div>
+
+            {/* Integrated Heatmap Section */}
+            <SensorHeatmapControl
+              embedded
+              heatmapEnabled={heatmapEnabled}
+              setHeatmapEnabled={setHeatmapEnabled}
+              heatmapMetric={heatmapMetric}
+              setHeatmapMetric={setHeatmapMetric}
+              heatmapAlgorithm={heatmapAlgorithm}
+              setHeatmapAlgorithm={setHeatmapAlgorithm}
+              heatmapInfo={heatmapInfo}
+            />
+          </>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Xóa khu vực canh tác"
+        description={`Bạn có chắc chắn muốn xóa khu vực "${fieldName}" không? Các thiết bị gắn với khu vực này cũng có thể bị ảnh hưởng.`}
+        confirmLabel="Xóa khu vực"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </>
   );
 };
 

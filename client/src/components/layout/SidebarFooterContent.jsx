@@ -52,47 +52,30 @@ export default function SidebarFooterContent() {
   const userInitial = userName.trim().charAt(0).toUpperCase() || "U";
 
   return (
-    <SidebarFooter className="border-t border-zinc-800 bg-zinc-950 p-3">
+    <SidebarFooter className="border-t border-rule bg-paper-2 p-3">
       <SidebarMenu>
         <SidebarMenuItem>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <SidebarMenuButton
                 size="lg"
-                className="
-                  h-auto rounded-xl border border-zinc-800
-                  bg-zinc-900/60 px-3 py-2.5 text-zinc-100
-                  transition-colors
-                  hover:bg-zinc-800 hover:text-white
-                  data-[state=open]:border-zinc-700
-                  data-[state=open]:bg-zinc-800
-                  data-[state=open]:text-white
-                "
+                className="h-auto rounded-pill border border-rule bg-paper px-2.5 py-2 text-ink transition-colors hover:border-rule-strong hover:bg-paper-3 data-[state=open]:border-ink data-[state=open]:bg-paper-3"
               >
-                {/* Avatar */}
-                <div
-                  className="
-                    flex size-9 shrink-0 items-center justify-center
-                    rounded-lg bg-emerald-500
-                    text-sm font-semibold text-zinc-950
-                    shadow-sm shadow-emerald-500/20
-                  "
-                >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ink text-sm font-semibold text-paper-2">
                   {userInitial}
                 </div>
 
-                {/* User information */}
                 <div className="grid min-w-0 flex-1 text-left leading-tight">
-                  <span className="truncate text-sm font-medium text-zinc-100">
+                  <span className="truncate text-sm font-medium text-ink">
                     {userName}
                   </span>
 
-                  <span className="truncate text-xs text-zinc-500">
+                  <span className="truncate text-xs text-ink-muted">
                     {userEmail}
                   </span>
                 </div>
 
-                <ChevronsUpDown className="ml-auto size-4 shrink-0 text-zinc-500" />
+                <ChevronsUpDown className="ml-auto size-4 shrink-0 text-ink-muted" />
               </SidebarMenuButton>
             </DropdownMenuTrigger>
 
@@ -100,48 +83,32 @@ export default function SidebarFooterContent() {
               side="top"
               align="end"
               sideOffset={10}
-              className="
-                w-[var(--radix-dropdown-menu-trigger-width)]
-                min-w-60 rounded-xl border-zinc-800
-                bg-zinc-950 p-1.5 text-zinc-100
-                shadow-2xl shadow-black/40
-              "
+              className="furrow-entry w-[var(--radix-dropdown-menu-trigger-width)] min-w-60 border-0 p-1.5 text-ink"
             >
-              {/* User header */}
               <DropdownMenuLabel className="p-2 font-normal">
                 <div className="flex items-center gap-3">
-                  <div
-                    className="
-                      flex size-10 shrink-0 items-center justify-center
-                      rounded-xl bg-emerald-500
-                      font-semibold text-zinc-950
-                    "
-                  >
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-ink text-sm font-semibold text-paper-2">
                     {userInitial}
                   </div>
 
                   <div className="grid min-w-0 flex-1 leading-tight">
-                    <span className="truncate text-sm font-medium text-zinc-100">
+                    <span className="truncate text-sm font-medium text-ink">
                       {userName}
                     </span>
 
-                    <span className="truncate text-xs text-zinc-500">
+                    <span className="truncate text-xs text-ink-muted">
                       {userEmail}
                     </span>
                   </div>
                 </div>
               </DropdownMenuLabel>
 
-              <DropdownMenuSeparator className="bg-zinc-800" />
+              <DropdownMenuSeparator className="bg-rule" />
 
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   asChild
-                  className="
-                    cursor-pointer rounded-lg
-                    text-zinc-300
-                    focus:bg-zinc-800 focus:text-white
-                  "
+                  className="cursor-pointer rounded-pill text-ink-2 focus:bg-paper-3 focus:text-ink"
                 >
                   <Link to="/user/account">
                     <CircleUserRound className="size-4" />
@@ -151,11 +118,7 @@ export default function SidebarFooterContent() {
 
                 <DropdownMenuItem
                   asChild
-                  className="
-                    cursor-pointer rounded-lg
-                    text-zinc-300
-                    focus:bg-zinc-800 focus:text-white
-                  "
+                  className="cursor-pointer rounded-pill text-ink-2 focus:bg-paper-3 focus:text-ink"
                 >
                   <Link to="/user/notifications">
                     <Bell className="size-4" />
@@ -165,28 +128,20 @@ export default function SidebarFooterContent() {
 
                 <DropdownMenuItem
                   asChild
-                  className="
-                    cursor-pointer rounded-lg
-                    text-zinc-300
-                    focus:bg-zinc-800 focus:text-white
-                  "
+                  className="cursor-pointer rounded-pill text-ink-2 focus:bg-paper-3 focus:text-ink"
                 >
-                  <Link to="user/settings">
+                  <Link to="/user/account">
                     <Settings className="size-4" />
                     Cài đặt
                   </Link>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
 
-              <DropdownMenuSeparator className="bg-zinc-800" />
+              <DropdownMenuSeparator className="bg-rule" />
 
               <DropdownMenuItem
                 onClick={logout}
-                className="
-                  cursor-pointer rounded-lg
-                  text-red-400
-                  focus:bg-red-500/10 focus:text-red-400
-                "
+                className="cursor-pointer rounded-pill text-error focus:bg-error-soft focus:text-error"
               >
                 <LogOut className="size-4" />
                 Đăng xuất

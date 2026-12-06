@@ -1,481 +1,245 @@
-const deviceModel = require('../model/device.model');
-const fieldModel = require('../model/field.model');
-const deviceDataModel = require('../model/deviceData.model');
+const deviceModel = require("../model/device.model");
+const fieldModel = require("../model/field.model");
+const pumpLogModel = require("../model/pumpLog.model");
+const scheduleModel = require("../model/schedule.model");
+const { getDeviceHistoryData } = require("../services/deviceHistory.service");
 const {
+  getActiveTimer,
+  scheduleAutoOff,
+  cancelAutoOff,
+} = require("../services/irrigationControl.service");
+const {
+  MAX_SOIL_THRESHOLD,
   publishPumpCommand,
+  publishModeCommand,
+  publishThresholdCommand,
 } = require("../mqtt/mqttClient");
+const {
+  isValidDeviceCode,
+  isValidGeoJSONGeometry,
+} = require("../middlewares/validators");
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-const startOfHour = (date) => {
-    const result = new Date(date);
-    result.setMinutes(0, 0, 0);
-    return result;
-};
-
-const startOfDay = (date) => {
-  const result = new Date(date);
-
-  result.setHours(0, 0, 0, 0);
-
-  return result;
-};
-
-const getRangeConfig = (range) => {
-  const now = new Date();
-
-  switch (range) {
-    case '24h': {
-    const to = startOfHour(now);
-
-    const from = new Date(
-        to.getTime() - 24 * HOUR_MS
-    );
-
-    return {
-        interval: 'hour',
-        from,
-        to
-    };
-}
-
-    case '7d': {
-      const from = startOfDay(now);
-
-      /*
-       * Hôm nay + 6 ngày trước
-       * = 7 ngày trên biểu đồ.
-       */
-      from.setDate(from.getDate() - 6);
-
-      return {
-        interval: 'day',
-        from,
-        to: now
-      };
-    }
-
-    case '30d': {
-      const from = startOfDay(now);
-
-      /*
-       * Hôm nay + 29 ngày trước
-       * = 30 ngày.
-       */
-      from.setDate(from.getDate() - 29);
-
-      return {
-        interval: 'day',
-        from,
-        to: now
-      };
-    }
-
-    default:
+const parseGeometry = (rawLocation) => {
+  if (!rawLocation) return null;
+  if (typeof rawLocation === "string") {
+    try {
+      return JSON.parse(rawLocation);
+    } catch {
       return null;
+    }
   }
+  return rawLocation;
 };
 
-const toNumberOrNull = (value) => {
-  if (
-    value === null ||
-    value === undefined
-  ) {
-    return null;
-  }
-
-  const number = Number(value);
-
-  return Number.isFinite(number)
-    ? number
-    : null;
-};
-
-const formatHistoryRow = (row) => ({
-  time: row.time,
-
-  sampleCount:
-    Number(row.sample_count ?? 0),
-
-  temperature: {
-    average:
-      toNumberOrNull(
-        row.avg_temperature
-      ),
-
-    minimum:
-      toNumberOrNull(
-        row.min_temperature
-      ),
-
-    maximum:
-      toNumberOrNull(
-        row.max_temperature
-      )
-  },
-
-  humidity: {
-    average:
-      toNumberOrNull(
-        row.avg_humidity
-      ),
-
-    minimum:
-      toNumberOrNull(
-        row.min_humidity
-      ),
-
-    maximum:
-      toNumberOrNull(
-        row.max_humidity
-      )
-  },
-
-  soilAdc: {
-    average:
-      toNumberOrNull(
-        row.avg_soil_adc
-      ),
-
-    minimum:
-      toNumberOrNull(
-        row.min_soil_adc
-      ),
-
-    maximum:
-      toNumberOrNull(
-        row.max_soil_adc
-      )
-  },
-
-  heatIndex: {
-    average:
-      toNumberOrNull(
-        row.avg_heat_index_c
-      ),
-
-    minimum:
-      toNumberOrNull(
-        row.min_heat_index_c
-      ),
-
-    maximum:
-      toNumberOrNull(
-        row.max_heat_index_c
-      )
-  }
-});
-
-const calculateSummary = (
-  rows,
-  averageKey,
-  minimumKey,
-  maximumKey
-) => {
-  let weightedTotal = 0;
-  let totalSamples = 0;
-  let minimum = null;
-  let maximum = null;
-
-  for (const row of rows) {
-    const average =
-      toNumberOrNull(row[averageKey]);
-
-    const sampleCount =
-      Number(row.sample_count ?? 0);
-
-    const rowMinimum =
-      toNumberOrNull(row[minimumKey]);
-
-    const rowMaximum =
-      toNumberOrNull(row[maximumKey]);
-
-    if (
-      average !== null &&
-      sampleCount > 0
-    ) {
-      weightedTotal +=
-        average * sampleCount;
-
-      totalSamples += sampleCount;
-    }
-
-    if (
-      rowMinimum !== null &&
-      (
-        minimum === null ||
-        rowMinimum < minimum
-      )
-    ) {
-      minimum = rowMinimum;
-    }
-
-    if (
-      rowMaximum !== null &&
-      (
-        maximum === null ||
-        rowMaximum > maximum
-      )
-    ) {
-      maximum = rowMaximum;
-    }
-  }
+const formatDeviceRow = (row) => {
+  const geometry = parseGeometry(row.location);
 
   return {
-    average:
-      totalSamples > 0
-        ? Number(
-            (
-              weightedTotal /
-              totalSamples
-            ).toFixed(2)
-          )
-        : null,
-
-    minimum,
-    maximum
+    id: row.id,
+    deviceCode: row.device_code,
+    device_code: row.device_code,
+    fieldId: row.field_id,
+    field_id: row.field_id,
+    fieldName: row.field_name,
+    name: row.name,
+    type: row.type ?? "sensor",
+    threshold:
+      row.threshold !== null && row.threshold !== undefined
+        ? Number(row.threshold)
+        : 30,
+    irrigation_mode: row.irrigation_mode || "auto",
+    irrigationMode: row.irrigation_mode || "auto",
+    status: row.status,
+    activeTimer: getActiveTimer(row.id),
+    geometry,
+    location: geometry,
+    latestData: row.data_id
+      ? {
+          id: row.data_id,
+          temperature:
+            row.temperature !== null ? Number(row.temperature) : null,
+          humidity: row.humidity !== null ? Number(row.humidity) : null,
+          heatIndexC:
+            row.heat_index_c !== null ? Number(row.heat_index_c) : null,
+          soilAdc: row.soil_adc !== null ? Number(row.soil_adc) : null,
+          created_at: row.created_at,
+        }
+      : null,
   };
 };
 
-exports.getDeviceHistory = async (
-  req,
-  res
-) => {
-  const deviceId =
-    Number(req.params.deviceId);
+exports.getDeviceHistory = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const userId = req.id;
+  const range = req.query.range ?? "24h";
 
-    const userId = req.id;
-
-  const range =
-    req.query.range ?? '24h';
-
-  if (!Number.isInteger(deviceId)) {
-    return res.status(400).json({
-      message: 'Invalid device id'
-    });
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "Invalid device id" });
   }
 
   if (!userId) {
-    return res.status(401).json({
-      message: 'Unauthorized'
-    });
-  }
-
-  const rangeConfig =
-    getRangeConfig(range);
-
-  if (!rangeConfig) {
-    return res.status(400).json({
-      message:
-        'Range must be 24h, 7d or 30d'
-    });
+    return res.status(401).json({ message: "Unauthorized" });
   }
 
   try {
-    let rows;
+    const historyData = await getDeviceHistoryData({
+      deviceId,
+      userId,
+      range,
+    });
 
-    if (
-      rangeConfig.interval === 'hour'
-    ) {
-      rows =
-        await deviceDataModel
-          .findHourlyHistory({
-            deviceId,
-            userId,
-            from: rangeConfig.from,
-            to: rangeConfig.to
-          });
-    } else {
-      rows =
-        await deviceDataModel
-          .findDailyHistory({
-            deviceId,
-            userId,
-            from: rangeConfig.from,
-            to: rangeConfig.to
-          });
+    if (!historyData) {
+      return res.status(400).json({
+        message: "Range must be 24h, 7d or 30d",
+      });
     }
 
-    const totalSamples = rows.reduce(
-      (total, row) =>
-        total +
-        Number(row.sample_count ?? 0),
-      0
-    );
-
-    return res.json({
-      deviceId,
-      range,
-      interval:
-        rangeConfig.interval,
-
-      from: rangeConfig.from,
-      to: rangeConfig.to,
-
-      totalSamples,
-
-      summary: {
-        temperature:
-          calculateSummary(
-            rows,
-            'avg_temperature',
-            'min_temperature',
-            'max_temperature'
-          ),
-
-        humidity:
-          calculateSummary(
-            rows,
-            'avg_humidity',
-            'min_humidity',
-            'max_humidity'
-          ),
-
-        soilAdc:
-          calculateSummary(
-            rows,
-            'avg_soil_adc',
-            'min_soil_adc',
-            'max_soil_adc'
-          ),
-
-        heatIndex:
-          calculateSummary(
-            rows,
-            'avg_heat_index_c',
-            'min_heat_index_c',
-            'max_heat_index_c'
-          )
-      },
-
-      data: rows.map(
-        formatHistoryRow
-      )
-    });
+    return res.json(historyData);
   } catch (error) {
-    console.error(
-      'Get history error:',
-      error
-    );
-
+    console.error("Get history error:", error);
     return res.status(500).json({
-      message:
-        'Failed to get device history'
+      message: "Failed to get device history",
     });
   }
 };
 
 exports.getDevice = async (req, res) => {
-    try {
-        const fieldId = Number(req.query.fieldId);
+  try {
+    const fieldId = Number(req.query.fieldId);
+    const userId = req.id;
 
-        // Sửa lại theo middleware JWT hiện tại của bạn
-        const userId = req.id;
-
-        if (!Number.isInteger(fieldId) || fieldId <= 0) {
-            return res.status(400).json({
-                message: "fieldId không hợp lệ"
-            });
-        }
-
-        const rows =
-            await deviceModel.findDevicesWithLatestData(
-                fieldId,
-                userId
-            );
-
-        const devices = rows.map((row) => ({
-            id: row.id,
-            deviceCode: row.device_code,
-            fieldId: row.field_id,
-            name: row.name,
-            type: row.type,
-            status: row.status,
-
-            geometry: row.location
-                ? typeof row.location === "string"
-                    ? JSON.parse(row.location)
-                    : row.location
-                : null,
-
-            latestData: row.data_id
-                ? {
-                    id: row.data_id,
-
-                    temperature:
-                        row.temperature !== null
-                            ? Number(row.temperature)
-                            : null,
-
-                    humidity:
-                        row.humidity !== null
-                            ? Number(row.humidity)
-                            : null,
-
-                    heatIndexC:
-                        row.heat_index_c !== null
-                            ? Number(row.heat_index_c)
-                            : null,
-
-                    soilAdc:
-                        row.soil_adc !== null
-                            ? Number(row.soil_adc)
-                            : null,
-
-                    created_at: row.created_at
-                }
-                : null
-        }));
-
-        return res.status(200).json({
-            fieldId,
-            devices
-        });
-    } catch (error) {
-        console.error(
-            "Error fetching devices with latest data:",
-            error
-        );
-
-        return res.status(500).json({
-            message: "Internal server error"
-        });
+    if (!Number.isInteger(fieldId) || fieldId <= 0) {
+      return res.status(400).json({
+        message: "fieldId không hợp lệ",
+      });
     }
+
+    const rows = await deviceModel.findDevicesWithLatestData(fieldId, userId);
+    const devices = rows.map(formatDeviceRow);
+
+    return res.status(200).json({
+      fieldId,
+      devices,
+    });
+  } catch (error) {
+    console.error("Error fetching devices with latest data:", error);
+    return res.status(500).json({
+      message: "Internal server error",
+    });
+  }
 };
 
 exports.createDevice = async (req, res) => {
-    const { fieldId, name, type, geometry } = req.body;
-    const status = 'active'; // Mặc định trạng thái là active khi tạo mới
-    try {
-        const newDevice = await deviceModel.createDevice(fieldId, name, type, status, geometry);
-        res.status(201).json({ device: newDevice });
-    } catch (error) {
-        console.error('Error creating device:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-};
+  const { fieldId, name, type, geometry, deviceCode } = req.body || {};
+  const normalizedFieldId = Number(fieldId);
+  const threshold = "30";
+  const status = "active";
 
-exports.controlPump = async (req, res) => {
-  const { deviceId } = req.params;
+  if (!Number.isInteger(normalizedFieldId) || normalizedFieldId <= 0) {
+    return res.status(400).json({ message: "fieldId không hợp lệ" });
+  }
 
-  const pump = String(
-    req.body.pump || ""
-  ).toLowerCase();
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+  if (trimmedName.length < 2 || trimmedName.length > 60) {
+    return res
+      .status(400)
+      .json({ message: "Tên thiết bị phải từ 2 đến 60 ký tự" });
+  }
 
-  if (!["on", "off"].includes(pump)) {
+  if (!isValidGeoJSONGeometry(geometry, "Point")) {
+    return res
+      .status(400)
+      .json({ message: "Tọa độ thiết bị (Point) không hợp lệ" });
+  }
+
+  const normalizedDeviceCode =
+    deviceCode && String(deviceCode).trim() ? String(deviceCode).trim() : null;
+
+  if (normalizedDeviceCode && !isValidDeviceCode(normalizedDeviceCode)) {
     return res.status(400).json({
-      message:
-        'Lệnh máy bơm phải là "on" hoặc "off"',
+      message: "Mã MQTT chỉ được chứa chữ, số, dấu (-) hoặc (_)",
     });
   }
 
   try {
-    const device =
-      await deviceModel.findDeviceByIdAndUserId(
-        deviceId,
-        req.id
-      );
+    const ownedField = await fieldModel.findFieldByIdAndUserId(
+      normalizedFieldId,
+      req.id
+    );
+    if (!ownedField) {
+      return res.status(404).json({
+        message: "Không tìm thấy khu vực hoặc không có quyền thêm thiết bị",
+      });
+    }
+
+    const result = await deviceModel.createDevice(
+      normalizedFieldId,
+      trimmedName,
+      threshold,
+      status,
+      geometry,
+      normalizedDeviceCode
+    );
+
+    const createdDevice = {
+      id: result.insertId,
+      fieldId: normalizedFieldId,
+      field_id: normalizedFieldId,
+      name: trimmedName,
+      type: type || "sensor",
+      deviceCode: normalizedDeviceCode,
+      device_code: normalizedDeviceCode,
+      threshold: 30,
+      irrigation_mode: "auto",
+      status,
+      geometry,
+      location: geometry,
+      latestData: null,
+    };
+
+    return res.status(201).json({ device: createdDevice });
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        message: "Mã MQTT (device_code) này đã được gán cho thiết bị khác",
+      });
+    }
+    console.error("Error creating device:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+exports.controlPump = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const pump = String(req.body?.pump || "").toLowerCase();
+  const rawDuration = req.body?.durationMinutes;
+  const durationMinutes =
+    rawDuration !== undefined && rawDuration !== null && rawDuration !== ""
+      ? Number(rawDuration)
+      : 0;
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  if (!["on", "off"].includes(pump)) {
+    return res.status(400).json({
+      message: 'Lệnh máy bơm phải là "on" hoặc "off"',
+    });
+  }
+
+  if (
+    !Number.isFinite(durationMinutes) ||
+    durationMinutes < 0 ||
+    durationMinutes > 180
+  ) {
+    return res.status(400).json({
+      message: "Thời gian hẹn tắt phải nằm trong khoảng 0 đến 180 phút",
+    });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
 
     if (!device) {
       return res.status(404).json({
@@ -483,141 +247,539 @@ exports.controlPump = async (req, res) => {
       });
     }
 
-    await publishPumpCommand(
-      pump
-    );
+    const io = req.app.get("io");
+    await publishPumpCommand(device.device_code, pump);
+
+    let activeTimer = null;
+
+    if (pump === "on") {
+      await pumpLogModel.recordPumpEvent({
+        deviceId: device.id,
+        userId: req.id,
+        action: "on",
+        source: durationMinutes > 0 ? "timer" : "manual",
+        note:
+          durationMinutes > 0
+            ? `Bật thủ công (tự tắt sau ${durationMinutes} phút)`
+            : "Bật thủ công từ web",
+      });
+
+      if (durationMinutes > 0) {
+        activeTimer = scheduleAutoOff({
+          io,
+          device: { ...device, user_id: req.id },
+          durationMinutes,
+          source: "timer",
+          userId: req.id,
+        });
+      } else {
+        cancelAutoOff(device.id, io, { ...device, user_id: req.id });
+      }
+    } else {
+      cancelAutoOff(device.id, io, { ...device, user_id: req.id });
+      await pumpLogModel.recordPumpEvent({
+        deviceId: device.id,
+        userId: req.id,
+        action: "off",
+        source: "manual",
+        note: "Tắt thủ công từ web",
+      });
+    }
 
     return res.status(200).json({
       message:
         pump === "on"
-          ? "Đã gửi lệnh bật máy bơm"
+          ? durationMinutes > 0
+            ? `Đã bật máy bơm (tự tắt sau ${durationMinutes} phút)`
+            : "Đã gửi lệnh bật máy bơm"
           : "Đã gửi lệnh tắt máy bơm",
       pump,
+      activeTimer,
     });
   } catch (error) {
-    console.error(
-      "Control pump error:",
-      error.stack || error
-    );
-
+    console.error("Control pump error:", error.stack || error);
     return res.status(500).json({
-      message:
-        error.message ||
-        "Không thể gửi lệnh điều khiển máy bơm",
+      message: error.message || "Không thể gửi lệnh điều khiển máy bơm",
     });
   }
 };
 
 exports.getAllDevice = async (req, res) => {
   try {
-    const userId =
-      req.user?.id ??
-      req.id;
-
+    const userId = req.user?.id ?? req.id;
     const { fieldId } = req.query;
 
     if (!userId) {
       return res.status(401).json({
-        message:
-          "Không xác định được người dùng",
+        message: "Không xác định được người dùng",
       });
     }
 
     let rows;
 
-    /*
-     * Có fieldId:
-     * lấy thiết bị của một khu vực.
-     *
-     * Không có fieldId:
-     * lấy toàn bộ thiết bị của người dùng.
-     */
     if (fieldId) {
-      const normalizedFieldId =
-        Number(fieldId);
-
-      if (
-        !Number.isInteger(
-          normalizedFieldId
-        ) ||
-        normalizedFieldId <= 0
-      ) {
+      const normalizedFieldId = Number(fieldId);
+      if (!Number.isInteger(normalizedFieldId) || normalizedFieldId <= 0) {
         return res.status(400).json({
-          message:
-            "fieldId không hợp lệ",
+          message: "fieldId không hợp lệ",
         });
       }
 
-      rows =
-        await deviceModel.findDevicesWithLatestData(
-          normalizedFieldId,
-          userId
-        );
+      rows = await deviceModel.findDevicesWithLatestData(
+        normalizedFieldId,
+        userId
+      );
     } else {
-      rows =
-        await deviceModel.findAllDevicesWithLatestData(
-          userId
-        );
+      rows = await deviceModel.findAllDevicesWithLatestData(userId);
     }
 
-    const devices = rows.map((row) => {
-      let location = row.location;
-
-      if (typeof location === "string") {
-        try {
-          location =
-            JSON.parse(location);
-        } catch {
-          location = null;
-        }
-      }
-
-      return {
-        id: row.id,
-        deviceCode: row.device_code,
-        fieldId: row.field_id,
-        fieldName: row.field_name,
-        name: row.name,
-        threshold: row.threshold,
-        status: row.status,
-        location,
-
-        latestData: row.data_id
-          ? {
-              id: row.data_id,
-
-              temperature:
-                row.temperature,
-
-              humidity:
-                row.humidity,
-
-              heatIndexC:
-                row.heat_index_c,
-
-              soilAdc:
-                row.soil_adc,
-
-              created_at:
-                row.created_at,
-            }
-          : null,
-      };
-    });
+    const devices = rows.map(formatDeviceRow);
 
     return res.status(200).json({
       devices,
       total: devices.length,
     });
   } catch (error) {
-    console.error(
-      "Get devices error:",
-      error
-    );
-
+    console.error("Get devices error:", error);
     return res.status(500).json({
-      message:
-        "Không thể lấy danh sách thiết bị",
+      message: "Không thể lấy danh sách thiết bị",
     });
+  }
+};
+
+exports.updateIrrigationMode = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const mode = String(req.body?.mode || "").toLowerCase();
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  if (!["auto", "manual"].includes(mode)) {
+    return res.status(400).json({
+      message: "Chế độ phải là auto hoặc manual",
+    });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+
+    if (!device) {
+      return res.status(404).json({
+        message: "Không tìm thấy thiết bị",
+      });
+    }
+
+    await deviceModel.updateDeviceMode(deviceId, mode);
+    await publishModeCommand(device.device_code, mode);
+
+    return res.status(200).json({
+      message: "Cập nhật chế độ thành công",
+      device: {
+        ...device,
+        irrigation_mode: mode,
+      },
+    });
+  } catch (error) {
+    console.error("Update irrigation mode error:", error);
+    return res.status(500).json({
+      message: error.message || "Không thể cập nhật chế độ tưới",
+    });
+  }
+};
+
+exports.updateThreshold = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const threshold = Number(req.body?.threshold);
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  if (
+    !Number.isFinite(threshold) ||
+    threshold < 0 ||
+    threshold > MAX_SOIL_THRESHOLD
+  ) {
+    return res.status(400).json({
+      message: `Threshold phải nằm trong khoảng 0 đến ${MAX_SOIL_THRESHOLD}%`,
+    });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+
+    if (!device) {
+      return res.status(404).json({
+        message: "Không tìm thấy thiết bị",
+      });
+    }
+
+    await deviceModel.updateDeviceThreshold(deviceId, threshold);
+    await publishThresholdCommand(device.device_code, threshold);
+
+    return res.status(200).json({
+      message: "Cập nhật threshold thành công",
+      device: {
+        ...device,
+        threshold,
+      },
+    });
+  } catch (error) {
+    console.error("Update threshold error:", error);
+    return res.status(500).json({
+      message: error.message || "Không thể cập nhật threshold",
+    });
+  }
+};
+
+exports.updateDevice = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const { name, deviceCode, threshold, status, geometry } = req.body || {};
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  if (
+    name !== undefined &&
+    (String(name).trim().length < 2 || String(name).trim().length > 60)
+  ) {
+    return res
+      .status(400)
+      .json({ message: "Tên thiết bị phải từ 2 đến 60 ký tự" });
+  }
+
+  if (
+    deviceCode !== undefined &&
+    String(deviceCode).trim().length > 0 &&
+    !isValidDeviceCode(deviceCode)
+  ) {
+    return res.status(400).json({
+      message: "Mã MQTT chỉ được chứa chữ, số, dấu (-) hoặc (_)",
+    });
+  }
+
+  if (geometry && !isValidGeoJSONGeometry(geometry, "Point")) {
+    return res
+      .status(400)
+      .json({ message: "Tọa độ thiết bị (Point) không hợp lệ" });
+  }
+
+  if (
+    threshold !== undefined &&
+    (!Number.isFinite(Number(threshold)) ||
+      Number(threshold) < 0 ||
+      Number(threshold) > MAX_SOIL_THRESHOLD)
+  ) {
+    return res.status(400).json({
+      message: `Threshold phải nằm trong khoảng 0 đến ${MAX_SOIL_THRESHOLD}%`,
+    });
+  }
+
+  try {
+    const existing = await deviceModel.findDeviceByIdAndUserId(
+      deviceId,
+      req.id
+    );
+    if (!existing) {
+      return res.status(404).json({ message: "Không tìm thấy thiết bị" });
+    }
+
+    await deviceModel.updateDevice(deviceId, req.id, {
+      name: name ? String(name).trim() : null,
+      deviceCode:
+        deviceCode !== undefined ? String(deviceCode).trim() : undefined,
+      threshold: threshold !== undefined ? Number(threshold) : null,
+      status: status ?? null,
+      geometry: geometry ?? null,
+    });
+
+    const updated = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+
+    return res.status(200).json({
+      message: "Cập nhật thiết bị thành công",
+      device: {
+        ...updated,
+        deviceCode: updated.device_code,
+        fieldId: updated.field_id,
+      },
+    });
+  } catch (error) {
+    if (error?.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({
+        message: "Mã MQTT (device_code) này đã được gán cho thiết bị khác",
+      });
+    }
+    console.error("Update device error:", error);
+    return res.status(500).json({
+      message: "Không thể cập nhật thiết bị",
+    });
+  }
+};
+
+exports.deleteDevice = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  try {
+    const result = await deviceModel.deleteDevice(deviceId, req.id);
+    if (result.affectedRows === 0) {
+      return res
+        .status(404)
+        .json({ message: "Không tìm thấy thiết bị hoặc không có quyền xóa" });
+    }
+
+    return res.status(200).json({
+      message: "Đã xóa thiết bị thành công",
+      deviceId,
+    });
+  } catch (error) {
+    console.error("Delete device error:", error);
+    return res.status(500).json({
+      message: "Không thể xóa thiết bị",
+    });
+  }
+};
+
+exports.getPumpLogs = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const limit = Number(req.query.limit || 50);
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+    if (!device) {
+      return res.status(404).json({ message: "Không tìm thấy thiết bị" });
+    }
+
+    const result = await pumpLogModel.findPumpLogsByDeviceId(deviceId, limit);
+    return res.status(200).json(result);
+  } catch (error) {
+    console.error("Get pump logs error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể tải lịch sử vận hành máy bơm" });
+  }
+};
+
+const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+const normalizeDaysOfWeek = (rawDays) => {
+  if (!Array.isArray(rawDays)) return null;
+  const unique = Array.from(
+    new Set(rawDays.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))
+  ).sort((a, b) => a - b);
+  return unique.length > 0 ? unique : null;
+};
+
+exports.getSchedules = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+    if (!device) {
+      return res.status(404).json({ message: "Không tìm thấy thiết bị" });
+    }
+
+    const schedules = await scheduleModel.findSchedulesByDeviceId(deviceId);
+    return res.status(200).json({ schedules });
+  } catch (error) {
+    console.error("Get schedules error:", error);
+    return res.status(500).json({ message: "Không thể tải lịch tưới" });
+  }
+};
+
+exports.createSchedule = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const { name, startTime, durationMinutes, daysOfWeek, isEnabled } =
+    req.body || {};
+
+  if (!Number.isInteger(deviceId) || deviceId <= 0) {
+    return res.status(400).json({ message: "deviceId không hợp lệ" });
+  }
+
+  const trimmedName = String(name || "").trim();
+  if (trimmedName.length < 2 || trimmedName.length > 80) {
+    return res
+      .status(400)
+      .json({ message: "Tên lịch tưới phải từ 2 đến 80 ký tự" });
+  }
+
+  if (!TIME_REGEX.test(String(startTime || ""))) {
+    return res
+      .status(400)
+      .json({ message: "Giờ bắt đầu phải đúng định dạng HH:mm" });
+  }
+
+  const parsedDuration = Number(durationMinutes);
+  if (
+    !Number.isInteger(parsedDuration) ||
+    parsedDuration < 1 ||
+    parsedDuration > 180
+  ) {
+    return res
+      .status(400)
+      .json({ message: "Thời lượng tưới phải từ 1 đến 180 phút" });
+  }
+
+  const normalizedDays = normalizeDaysOfWeek(
+    daysOfWeek ?? [1, 2, 3, 4, 5, 6, 7]
+  );
+  if (!normalizedDays) {
+    return res
+      .status(400)
+      .json({ message: "Vui lòng chọn ít nhất 1 ngày trong tuần" });
+  }
+
+  try {
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+    if (!device) {
+      return res.status(404).json({ message: "Không tìm thấy thiết bị" });
+    }
+
+    const schedule = await scheduleModel.createSchedule({
+      deviceId,
+      userId: req.id,
+      name: trimmedName,
+      startTime: String(startTime),
+      durationMinutes: parsedDuration,
+      daysOfWeek: normalizedDays,
+      isEnabled: isEnabled !== undefined ? Boolean(isEnabled) : true,
+    });
+
+    return res.status(201).json({
+      message: "Đã tạo lịch tưới mới",
+      schedule,
+    });
+  } catch (error) {
+    console.error("Create schedule error:", error);
+    return res.status(500).json({ message: "Không thể tạo lịch tưới" });
+  }
+};
+
+exports.updateSchedule = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const scheduleId = Number(req.params.scheduleId);
+  const { name, startTime, durationMinutes, daysOfWeek, isEnabled } =
+    req.body || {};
+
+  if (
+    !Number.isInteger(deviceId) ||
+    deviceId <= 0 ||
+    !Number.isInteger(scheduleId) ||
+    scheduleId <= 0
+  ) {
+    return res.status(400).json({ message: "Tham số không hợp lệ" });
+  }
+
+  const updates = {};
+
+  if (name !== undefined) {
+    const trimmedName = String(name).trim();
+    if (trimmedName.length < 2 || trimmedName.length > 80) {
+      return res
+        .status(400)
+        .json({ message: "Tên lịch tưới phải từ 2 đến 80 ký tự" });
+    }
+    updates.name = trimmedName;
+  }
+
+  if (startTime !== undefined) {
+    if (!TIME_REGEX.test(String(startTime))) {
+      return res
+        .status(400)
+        .json({ message: "Giờ bắt đầu phải đúng định dạng HH:mm" });
+    }
+    updates.startTime = String(startTime);
+  }
+
+  if (durationMinutes !== undefined) {
+    const parsedDuration = Number(durationMinutes);
+    if (
+      !Number.isInteger(parsedDuration) ||
+      parsedDuration < 1 ||
+      parsedDuration > 180
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Thời lượng tưới phải từ 1 đến 180 phút" });
+    }
+    updates.durationMinutes = parsedDuration;
+  }
+
+  if (daysOfWeek !== undefined) {
+    const normalizedDays = normalizeDaysOfWeek(daysOfWeek);
+    if (!normalizedDays) {
+      return res
+        .status(400)
+        .json({ message: "Vui lòng chọn ít nhất 1 ngày trong tuần" });
+    }
+    updates.daysOfWeek = normalizedDays;
+  }
+
+  if (isEnabled !== undefined) {
+    updates.isEnabled = Boolean(isEnabled);
+  }
+
+  try {
+    const existing = await scheduleModel.findScheduleByIdAndUserId(
+      scheduleId,
+      req.id
+    );
+    if (!existing || existing.deviceId !== deviceId) {
+      return res.status(404).json({ message: "Không tìm thấy lịch tưới" });
+    }
+
+    const updated = await scheduleModel.updateSchedule(scheduleId, updates);
+    return res.status(200).json({
+      message: "Đã cập nhật lịch tưới",
+      schedule: updated,
+    });
+  } catch (error) {
+    console.error("Update schedule error:", error);
+    return res.status(500).json({ message: "Không thể cập nhật lịch tưới" });
+  }
+};
+
+exports.deleteSchedule = async (req, res) => {
+  const deviceId = Number(req.params.deviceId);
+  const scheduleId = Number(req.params.scheduleId);
+
+  if (
+    !Number.isInteger(deviceId) ||
+    deviceId <= 0 ||
+    !Number.isInteger(scheduleId) ||
+    scheduleId <= 0
+  ) {
+    return res.status(400).json({ message: "Tham số không hợp lệ" });
+  }
+
+  try {
+    const existing = await scheduleModel.findScheduleByIdAndUserId(
+      scheduleId,
+      req.id
+    );
+    if (!existing || existing.deviceId !== deviceId) {
+      return res.status(404).json({ message: "Không tìm thấy lịch tưới" });
+    }
+
+    await scheduleModel.deleteSchedule(scheduleId);
+    return res.status(200).json({
+      message: "Đã xóa lịch tưới",
+      scheduleId,
+    });
+  } catch (error) {
+    console.error("Delete schedule error:", error);
+    return res.status(500).json({ message: "Không thể xóa lịch tưới" });
   }
 };

@@ -1,13 +1,15 @@
-import { axiosPrivate } from "../api/axios";
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import useAxiosPrivate from "@/hooks/useAxiosPrivate";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription
+  CardDescription,
 } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   User,
   Mail,
@@ -18,310 +20,712 @@ import {
   Cpu,
   Bell,
   Lock,
-  Activity
+  Droplets,
+  Ruler,
+  Check,
+  Pencil,
+  X,
+  LoaderCircle,
+  AlertCircle,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import {
+  profileSchema,
+  changePasswordSchema,
+  validateWithSchema,
+} from "@/lib/validations";
+
+const formatArea = (areaM2) => {
+  const numeric = Number(areaM2);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return "0 m²";
+  }
+  if (numeric >= 10000) {
+    return `${(numeric / 10000).toFixed(2)} ha`;
+  }
+  return `${Math.round(numeric).toLocaleString("vi-VN")} m²`;
+};
 
 const Users = () => {
-  const [users, setUsers] = useState([]);
+  const axiosPrivate = useAxiosPrivate();
+
+  const [user, setUser] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    role: "user",
+  });
+
+  const [summary, setSummary] = useState({
+    farm: {
+      totalFields: 0,
+      totalAreaM2: 0,
+      primaryFieldName: "Chưa có khu vực",
+      primaryFieldAddress: "Chưa cập nhật vị trí",
+    },
+    devices: {
+      total: 0,
+      online: 0,
+      offline: 0,
+    },
+    notifications: {
+      unreadCount: 0,
+      alertsToday: 0,
+    },
+    waterUsage: {
+      pumpRunsToday: 0,
+      estimatedLitersToday: 0,
+    },
+  });
+
+  const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileErrors, setProfileErrors] = useState({});
+
+  // Change password state
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   useEffect(() => {
-    const fetchUsers = async () => {
+    let isMounted = true;
+
+    const fetchAccountData = async () => {
       try {
+        setIsLoading(true);
         const response = await axiosPrivate.get("/user/account");
-        console.log("User data fetched:", response.data);
-        setUsers(response.data.user);
+
+        if (!isMounted) return;
+
+        if (response.data?.user) {
+          setUser({
+            name: response.data.user.name || "",
+            email: response.data.user.email || "",
+            phone: response.data.user.phone || "",
+            role: response.data.user.role || "user",
+          });
+        }
+
+        if (response.data?.summary) {
+          setSummary(response.data.summary);
+        }
       } catch (error) {
-        toast.error("Failed to fetch user data");
-        console.error("Error fetching users:", error);
+        if (isMounted) {
+          toast.error("Không thể tải thông tin tài khoản");
+        }
+        console.error("Error fetching account:", error);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     };
 
-    fetchUsers();
-  }, []);
+    fetchAccountData();
 
-  const handleEdit = async () => {
+    return () => {
+      isMounted = false;
+    };
+  }, [axiosPrivate]);
+
+  const handleSaveProfile = async () => {
+    const validation = validateWithSchema(profileSchema, {
+      name: user.name,
+      email: user.email,
+      phone: user.phone || "",
+    });
+
+    if (!validation.success) {
+      setProfileErrors(validation.errors);
+      return;
+    }
+
     try {
-      const response = await axiosPrivate.post('/user/account', JSON.stringify(users));
-      console.log("User data updated:", response.data);
-      toast.success("User data updated successfully");
+      setIsSavingProfile(true);
+      setProfileErrors({});
+      const response = await axiosPrivate.post("/user/account", {
+        name: validation.data.name,
+        email: validation.data.email,
+        phone: validation.data.phone || undefined,
+      });
+
+      if (response.data?.user) {
+        setUser((prev) => ({
+          ...prev,
+          ...response.data.user,
+        }));
+      }
+
+      toast.success("Cập nhật thông tin tài khoản thành công");
       setIsEditing(false);
     } catch (error) {
-        toast.error("Failed to update user data");
-      console.error("Error updating user data:", error);
+      toast.error(
+        error.response?.data?.message || "Cập nhật thông tin thất bại"
+      );
+      console.error("Error updating profile:", error);
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+
+    const validation = validateWithSchema(changePasswordSchema, {
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+
+    if (!validation.success) {
+      setPasswordErrors(validation.errors);
+      return;
+    }
+
+    try {
+      setIsSavingPassword(true);
+      setPasswordErrors({});
+      await axiosPrivate.patch("/user/password", {
+        currentPassword: validation.data.currentPassword,
+        newPassword: validation.data.newPassword,
+      });
+
+      toast.success("Đổi mật khẩu thành công");
+      setShowPasswordForm(false);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Không thể đổi mật khẩu"
+      );
+    } finally {
+      setIsSavingPassword(false);
     }
   };
 
   return (
-        <div className="min-h-screen bg-slate-100 p-6">
-      <div className="mx-auto">
-
+    <main className="min-h-screen bg-paper p-4 text-ink md:p-6">
+      <div className="mx-auto max-w-7xl space-y-6">
         {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold text-slate-800">
-            My Profile
-          </h1>
-
-          <p className="text-slate-500 mt-2">
-            Manage your smart farming account
-          </p>
-        </div>
-
-        {/* Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-
-          {/* Personal Info */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <User size={20} />
-                Personal Info
-              </CardTitle>
-
-              <CardDescription>
-                Your account information
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-              <div>
-                <p className="text-sm text-slate-500">Full Name</p>
-                {
-                    isEditing ? (
-                        <Input value = {users.name} onChange={(e) => setUsers({...users, name: e.target.value})} />
-                    ) : (
-                        <p className="font-medium">{users.name}</p>
-                    )
-                }
-              </div>
-
-              {
-                  isEditing ? (
-                      <div className="flex items-center gap-2">
-                        <Mail size={16} />
-                        <Input value = {users.email} onChange={(e) => setUsers({...users, email: e.target.value})} />
-                      </div>
-                  ) : (
-                      <div className="flex items-center gap-2">
-                        <Mail size={16} />
-                        <p>{users.email}</p>
-                      </div>
-                  )
-              }
-
-              {
-                  isEditing ? (
-                      <div className="flex items-center gap-2">
-                        <Phone size={16} />
-                        <Input value = {users.phone} onChange={(e) => setUsers({...users, phone: e.target.value})} />
-                      </div>
-                  ) : (
-                      <div className="flex items-center gap-2">
-                        <Phone size={16} />
-                        <p>{users.phone}</p>
-                      </div>
-                  )
-              }
-
-              {
-                  isEditing ? (
-                      <div className="flex items-center gap-2">
-                        <Shield size={16} />
-                        <Input value = {users.role} onChange={(e) => setUsers({...users, role: e.target.value})} />
-                      </div>
-                  ) : (
-                      <div className="flex items-center gap-2">
-                        <Shield size={16} />
-                        <p className="capitalize">{users.role}</p>
-                      </div>
-                  )
-              }
-              
-              <Button variant="outline" className="w-full rounded-xl" onClick={() => setIsEditing(!isEditing)}>
-                {isEditing ? "Cancel" : "Edit Profile"}
-              </Button>
-
-              {isEditing && (
-                <Button className="w-full mt-3 rounded-xl" onClick={handleEdit}>
-                  Save Changes
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Farm Info */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Leaf size={20} />
-                Farm Info
-              </CardTitle>
-
-              <CardDescription>
-                Information about your farm
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-
-              <div>
-                <p className="text-sm text-slate-500">
-                  Farm Name
-                </p>
-
-                <p className="font-medium">
-                  {/* {account.farm.name} */}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-slate-500">
-                  Crop Type
-                </p>
-
-                <p className="font-medium">
-                  {/* {account.farm.cropType} */}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <MapPin size={16} />
-                {/* <p>{account.farm.location}</p> */}
-              </div>
-
-            </CardContent>
-          </Card>
-
-          {/* Device Stats */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Cpu size={20} />
-                Devices
-              </CardTitle>
-
-              <CardDescription>
-                Connected IoT devices
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-
-              <div className="flex justify-between">
-                <span>Total Devices</span>
-                <span className="font-bold">
-                  {/* {account.devices.total} */}
-                </span>
-              </div>
-
-              <div className="flex justify-between">
-                <span>Online</span>
-
-                <span className="font-bold text-green-600">
-                  {/* {account.devices.online} */}
-                </span>
-              </div>
-
-              <div className="flex justify-between">
-                <span>Offline</span>
-
-                <span className="font-bold text-red-500">
-                  {/* {account.devices.offline} */}
-                </span>
-              </div>
-
-            </CardContent>
-          </Card>
-
-          {/* Notifications */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Bell size={20} />
-                Notifications
-              </CardTitle>
-
-              <CardDescription>
-                Alert information
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent>
-
-              <div className="flex justify-between items-center">
-                <span>Alerts Today</span>
-
-                <span className="bg-red-100 text-red-600 px-3 py-1 rounded-full text-sm font-medium">
-                  {/* {account.alertsToday} */}
-                </span>
-              </div>
-
-            </CardContent>
-          </Card>
-
-          {/* Water Usage */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Activity size={20} />
-                Water Usage
-              </CardTitle>
-
-              <CardDescription>
-                Daily consumption
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent>
-
-              <div className="text-5xl font-bold text-slate-800">
-                {/* {account.waterUsage} */}
-              </div>
-
-              <p className="text-slate-500 mt-2">
-                Used today
+        <header className="flex flex-col justify-between gap-4 border-b border-ink pb-5 sm:flex-row sm:items-end">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 items-center justify-center rounded-pill bg-signal text-signal-ink">
+              <User className="size-5" />
+            </div>
+            <div>
+              <h1 className="font-display text-2xl font-semibold text-ink">
+                Hồ sơ và cài đặt tài khoản
+              </h1>
+              <p className="mt-1 text-sm text-ink-muted">
+                Quản lý thông tin cá nhân, sổ thống kê nông trại và bảo mật
               </p>
+            </div>
+          </div>
 
-            </CardContent>
-          </Card>
+          <Badge
+            variant="outline"
+            className="w-fit border-green-rule bg-green-soft px-3 py-1 text-xs font-medium capitalize text-green"
+          >
+            {user.role || "user"}
+          </Badge>
+        </header>
 
-          {/* Security */}
-          <Card className="rounded-3xl shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Lock size={20} />
-                Security
-              </CardTitle>
+        {isLoading ? (
+          <div className="furrow-sheet flex min-h-64 items-center justify-center">
+            <div className="flex items-center gap-2 text-sm text-ink-muted">
+              <LoaderCircle className="size-4 motion-safe:animate-spin" />
+              Đang tải thông tin tài khoản…
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.05fr_1fr]">
+            {/* Left Column: Account & Security Forms */}
+            <div className="space-y-6">
+              {/* Personal Info */}
+              <Card className="furrow-sheet text-ink shadow-none">
+                <CardHeader className="border-b border-rule pb-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <CardTitle className="flex items-center gap-2 font-display text-base text-ink">
+                      <User className="size-4 text-green" />
+                      Thông tin cá nhân
+                    </CardTitle>
 
-              <CardDescription>
-                Manage your account security
-              </CardDescription>
-            </CardHeader>
+                    {!isEditing && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setIsEditing(true)}
+                        className="furrow-key h-8 gap-1.5 px-3 text-xs font-medium hover:bg-paper-3"
+                      >
+                        <Pencil className="size-3.5" />
+                        Chỉnh sửa
+                      </Button>
+                    )}
+                  </div>
+                  <CardDescription className="text-xs text-ink-muted">
+                    Thông tin định danh tài khoản của bạn
+                  </CardDescription>
+                </CardHeader>
 
-            <CardContent className="space-y-3">
+                <CardContent className="space-y-4 pt-4">
+                  <div className="space-y-1">
+                    <p className="text-xs text-ink-muted">Họ và tên</p>
+                    {isEditing ? (
+                      <>
+                        <Input
+                          value={user.name}
+                          onChange={(e) => {
+                            setUser({ ...user, name: e.target.value });
+                            if (profileErrors.name)
+                              setProfileErrors((prev) => ({ ...prev, name: "" }));
+                          }}
+                          className={`h-10 rounded-pill bg-paper text-ink ${
+                            profileErrors.name
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {profileErrors.name && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {profileErrors.name}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-sm font-medium text-ink">
+                        {user.name || "--"}
+                      </p>
+                    )}
+                  </div>
 
-              <Button
-                variant="outline"
-                className="w-full rounded-xl"
-              >
-                Change Password
-              </Button>
+                  <div className="space-y-1">
+                    <p className="text-xs text-ink-muted">Email</p>
+                    {isEditing ? (
+                      <>
+                        <Input
+                          type="email"
+                          value={user.email}
+                          onChange={(e) => {
+                            setUser({ ...user, email: e.target.value });
+                            if (profileErrors.email)
+                              setProfileErrors((prev) => ({
+                                ...prev,
+                                email: "",
+                              }));
+                          }}
+                          className={`h-10 rounded-pill bg-paper text-ink ${
+                            profileErrors.email
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {profileErrors.email && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {profileErrors.email}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-2 text-sm text-ink-2">
+                        <Mail className="size-4 text-ink-muted" />
+                        <span>{user.email || "--"}</span>
+                      </div>
+                    )}
+                  </div>
 
-              <Button
-                variant="outline"
-                className="w-full rounded-xl"
-              >
-                Two-factor Authentication
-              </Button>
+                  <div className="space-y-1">
+                    <p className="text-xs text-ink-muted">Số điện thoại</p>
+                    {isEditing ? (
+                      <>
+                        <Input
+                          value={user.phone}
+                          placeholder="Nhập số điện thoại"
+                          onChange={(e) => {
+                            setUser({ ...user, phone: e.target.value });
+                            if (profileErrors.phone)
+                              setProfileErrors((prev) => ({
+                                ...prev,
+                                phone: "",
+                              }));
+                          }}
+                          className={`num h-10 rounded-pill bg-paper text-ink ${
+                            profileErrors.phone
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {profileErrors.phone && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {profileErrors.phone}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex items-center gap-2 text-sm text-ink-2">
+                        <Phone className="size-4 text-ink-muted" />
+                        <span className="num">
+                          {user.phone || "Chưa cập nhật"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
-            </CardContent>
-          </Card>
+                  <div className="space-y-1 border-t border-rule pt-3">
+                    <p className="text-xs text-ink-muted">Vai trò hệ thống</p>
+                    <div className="flex items-center gap-2 text-sm text-ink-2">
+                      <Shield className="size-4 text-green" />
+                      <span className="capitalize">{user.role}</span>
+                    </div>
+                  </div>
 
-        </div>
+                  {isEditing && (
+                    <div className="flex gap-2 pt-2">
+                      <Button
+                        type="button"
+                        disabled={isSavingProfile}
+                        onClick={handleSaveProfile}
+                        className="furrow-key-primary h-10 flex-1 text-sm font-medium"
+                      >
+                        {isSavingProfile ? (
+                          <LoaderCircle className="mr-1.5 size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <Check className="mr-1.5 size-4" />
+                        )}
+                        Lưu thay đổi
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isSavingProfile}
+                        onClick={() => setIsEditing(false)}
+                        className="furrow-key h-10 px-4 text-sm font-medium hover:bg-paper-3"
+                      >
+                        <X className="mr-1 size-4" />
+                        Hủy
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Security */}
+              <Card className="furrow-sheet text-ink shadow-none">
+                <CardHeader className="border-b border-rule pb-4">
+                  <CardTitle className="flex items-center gap-2 font-display text-base text-ink">
+                    <Lock className="size-4 text-green" />
+                    Bảo mật tài khoản
+                  </CardTitle>
+                  <CardDescription className="text-xs text-ink-muted">
+                    Đổi mật khẩu định kỳ để bảo vệ hệ thống điều khiển
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="space-y-4 pt-4">
+                  {!showPasswordForm ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setShowPasswordForm(true)}
+                      className="furrow-key h-10 w-full text-sm font-medium hover:bg-paper-3"
+                    >
+                      Đổi mật khẩu
+                    </Button>
+                  ) : (
+                    <form
+                      onSubmit={handleChangePassword}
+                      noValidate
+                      className="space-y-3"
+                    >
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-ink-2">
+                          Mật khẩu hiện tại
+                        </label>
+                        <Input
+                          type="password"
+                          value={currentPassword}
+                          onChange={(e) => {
+                            setCurrentPassword(e.target.value);
+                            if (passwordErrors.currentPassword)
+                              setPasswordErrors((prev) => ({
+                                ...prev,
+                                currentPassword: "",
+                              }));
+                          }}
+                          placeholder="Nhập mật khẩu hiện tại"
+                          className={`h-10 rounded-pill bg-paper text-ink ${
+                            passwordErrors.currentPassword
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {passwordErrors.currentPassword && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {passwordErrors.currentPassword}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-ink-2">
+                          Mật khẩu mới
+                        </label>
+                        <Input
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => {
+                            setNewPassword(e.target.value);
+                            if (passwordErrors.newPassword)
+                              setPasswordErrors((prev) => ({
+                                ...prev,
+                                newPassword: "",
+                              }));
+                          }}
+                          placeholder="Ít nhất 6 ký tự"
+                          className={`h-10 rounded-pill bg-paper text-ink ${
+                            passwordErrors.newPassword
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {passwordErrors.newPassword && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {passwordErrors.newPassword}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-ink-2">
+                          Nhập lại mật khẩu mới
+                        </label>
+                        <Input
+                          type="password"
+                          value={confirmPassword}
+                          onChange={(e) => {
+                            setConfirmPassword(e.target.value);
+                            if (passwordErrors.confirmPassword)
+                              setPasswordErrors((prev) => ({
+                                ...prev,
+                                confirmPassword: "",
+                              }));
+                          }}
+                          placeholder="Nhập lại mật khẩu mới"
+                          className={`h-10 rounded-pill bg-paper text-ink ${
+                            passwordErrors.confirmPassword
+                              ? "border-error"
+                              : "border-rule-strong"
+                          }`}
+                        />
+                        {passwordErrors.confirmPassword && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {passwordErrors.confirmPassword}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2 pt-1">
+                        <Button
+                          type="submit"
+                          disabled={isSavingPassword}
+                          className="furrow-key-primary h-10 flex-1 text-sm font-medium"
+                        >
+                          {isSavingPassword ? "Đang lưu…" : "Cập nhật"}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isSavingPassword}
+                          onClick={() => {
+                            setShowPasswordForm(false);
+                            setCurrentPassword("");
+                            setNewPassword("");
+                            setConfirmPassword("");
+                          }}
+                          className="furrow-key h-10 px-4 text-sm font-medium hover:bg-paper-3"
+                        >
+                          Hủy
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Right Column: Furrow Fieldbook Farm & Operations Ledger */}
+            <div className="space-y-6">
+              {/* Farm & Water Ledger */}
+              <Card className="furrow-sheet overflow-hidden text-ink shadow-none">
+                <CardHeader className="border-b border-rule pb-4">
+                  <CardTitle className="flex items-center gap-2 font-display text-base text-ink">
+                    <Leaf className="size-4 text-green" />
+                    Sổ tổng quan nông trại
+                  </CardTitle>
+                  <CardDescription className="text-xs text-ink-muted">
+                    Quy mô khu vực canh tác và ước tính lượng nước tưới hôm nay
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="space-y-4 pt-4">
+                  <div className="grid grid-cols-3 divide-x divide-rule overflow-hidden rounded-pill border border-rule bg-paper">
+                    <div className="p-3">
+                      <p className="text-xs text-ink-muted">Số khu vực</p>
+                      <p className="num mt-1 text-xl font-semibold text-green">
+                        {summary.farm.totalFields}
+                      </p>
+                    </div>
+
+                    <div className="p-3">
+                      <div className="flex items-center gap-1 text-xs text-ink-muted">
+                        <Ruler className="size-3" />
+                        Diện tích
+                      </div>
+                      <p className="num mt-1 text-base font-semibold text-ink">
+                        {formatArea(summary.farm.totalAreaM2)}
+                      </p>
+                    </div>
+
+                    <div className="p-3">
+                      <div className="flex items-center gap-1 text-xs text-ink-muted">
+                        <Droplets className="size-3 text-water" />
+                        Nước hôm nay
+                      </div>
+                      <p className="num mt-1 text-base font-semibold text-water">
+                        {summary.waterUsage.estimatedLitersToday} L
+                      </p>
+                    </div>
+                  </div>
+
+                  <dl className="furrow-ruled divide-y divide-rule text-sm">
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <dt className="text-ink-muted">Khu vực gần nhất</dt>
+                      <dd className="font-medium text-ink">
+                        {summary.farm.primaryFieldName}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <dt className="flex items-center gap-1.5 text-ink-muted">
+                        <MapPin className="size-3.5 text-green" />
+                        Vị trí
+                      </dt>
+                      <dd className="truncate text-ink-2">
+                        {summary.farm.primaryFieldAddress}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2.5">
+                      <dt className="text-ink-muted">Chu kỳ bật bơm hôm nay</dt>
+                      <dd className="num font-medium text-ink">
+                        {summary.waterUsage.pumpRunsToday} lần
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="furrow-key h-9 w-full text-xs font-medium hover:bg-paper-3"
+                  >
+                    <Link to="/dashboard">Mở bản đồ nông trại</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+
+              {/* Devices & Notifications Ledger */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Card className="furrow-sheet text-ink shadow-none">
+                  <CardHeader className="border-b border-rule pb-3">
+                    <CardTitle className="flex items-center gap-2 font-display text-sm text-ink">
+                      <Cpu className="size-4 text-green" />
+                      Thiết bị IoT
+                    </CardTitle>
+                  </CardHeader>
+
+                  <CardContent className="space-y-3 pt-3">
+                    <dl className="divide-y divide-rule text-sm">
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-muted">Tổng thiết bị</dt>
+                        <dd className="num font-semibold text-ink">
+                          {summary.devices.total}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-muted">Đang trực tuyến</dt>
+                        <dd className="num font-semibold text-green">
+                          {summary.devices.online}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-muted">Ngoại tuyến</dt>
+                        <dd className="num font-semibold text-ink-muted">
+                          {summary.devices.offline}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="furrow-key h-9 w-full text-xs font-medium hover:bg-paper-3"
+                    >
+                      <Link to="/user/devices">Quản lý danh sách thiết bị</Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+
+                <Card className="furrow-sheet text-ink shadow-none">
+                  <CardHeader className="border-b border-rule pb-3">
+                    <CardTitle className="flex items-center gap-2 font-display text-sm text-ink">
+                      <Bell className="size-4 text-warn" />
+                      Cảnh báo và thông báo
+                    </CardTitle>
+                  </CardHeader>
+
+                  <CardContent className="space-y-3 pt-3">
+                    <dl className="divide-y divide-rule text-sm">
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-muted">Sự kiện hôm nay</dt>
+                        <dd className="num rounded-pill border border-warn-rule bg-warn-soft px-2.5 py-0.5 text-xs font-medium text-warn">
+                          {summary.notifications.alertsToday}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2">
+                        <dt className="text-ink-muted">Chưa đọc</dt>
+                        <dd className="num rounded-pill border border-error-rule bg-error-soft px-2.5 py-0.5 text-xs font-medium text-error">
+                          {summary.notifications.unreadCount}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="furrow-key h-9 w-full text-xs font-medium hover:bg-paper-3"
+                    >
+                      <Link to="/user/notifications">Xem tất cả thông báo</Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+    </main>
   );
 };
 

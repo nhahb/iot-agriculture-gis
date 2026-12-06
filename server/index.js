@@ -4,20 +4,31 @@ const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const http = require("http");
+const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
 
 const route = require("./routes/index");
-const { connectMqtt } = require("./mqtt/mqttClient");
-
+const { connectMqtt, getMqttClient } = require("./mqtt/mqttClient");
+const pool = require("./model/db");
+const fieldModel = require("./model/field.model");
 const startHistoryAggregationJob = require("./jobs/historyAggregation");
+const { initExtraTables } = require("./model/initTables");
+const {
+  startIrrigationScheduleJob,
+} = require("./services/irrigationControl.service");
+const { securityHeaders } = require("./middlewares/middlewares");
 
 const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
 const server = http.createServer(app);
 
 const PORT = process.env.PORT || 3000;
+const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
 
 const corsOptions = {
-  origin: "http://localhost:5173",
+  origin: CLIENT_ORIGIN,
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
   allowedHeaders: ["Content-Type", "Authorization"],
@@ -25,10 +36,36 @@ const corsOptions = {
 
 // ================= MIDDLEWARE =================
 
+app.use(securityHeaders);
 app.use(cors(corsOptions));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(cookieParser());
+
+// ================= HEALTH CHECK =================
+
+app.get("/health", async (req, res) => {
+  let dbHealthy = false;
+  try {
+    await pool.query("SELECT 1");
+    dbHealthy = true;
+  } catch (err) {
+    console.error("Healthcheck DB error:", err.message);
+  }
+
+  const mqttConnected = Boolean(getMqttClient()?.connected);
+  const status = dbHealthy ? "ok" : "degraded";
+
+  return res.status(dbHealthy ? 200 : 503).json({
+    status,
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+    services: {
+      database: dbHealthy ? "up" : "down",
+      mqtt: mqttConnected ? "connected" : "disconnected",
+    },
+  });
+});
 
 // ================= ROUTES =================
 
@@ -39,11 +76,37 @@ route(app);
 const io = new Server(server, {
   cors: corsOptions,
 });
+app.set("io", io);
+
+io.use((socket, next) => {
+  const rawToken =
+    socket.handshake.auth?.token ||
+    socket.handshake.headers?.authorization?.replace(/^Bearer\s+/i, "");
+
+  if (!rawToken) {
+    return next(new Error("Unauthorized: missing token"));
+  }
+
+  jwt.verify(rawToken, process.env.ACCESS_TOKEN_SECRET, (err, decoded) => {
+    if (err || !decoded?.id) {
+      return next(new Error("Unauthorized: invalid token"));
+    }
+
+    socket.user = {
+      id: decoded.id,
+      role: decoded.role,
+    };
+    return next();
+  });
+});
 
 io.on("connection", (socket) => {
-  console.log("Socket connected:", socket.id);
+  console.log("Socket connected:", socket.id, "user:", socket.user.id);
 
-  socket.on("field:join", (fieldId) => {
+  // Tự động đưa người dùng vào room thông báo riêng của chính họ
+  socket.join(`user:${socket.user.id}`);
+
+  socket.on("field:join", async (fieldId) => {
     const parsedFieldId = Number(fieldId);
 
     if (!Number.isInteger(parsedFieldId) || parsedFieldId <= 0) {
@@ -51,11 +114,24 @@ io.on("connection", (socket) => {
       return;
     }
 
-    const room = `field:${parsedFieldId}`;
+    try {
+      const ownedField = await fieldModel.findFieldByIdAndUserId(
+        parsedFieldId,
+        socket.user.id
+      );
+      if (!ownedField) {
+        console.warn(
+          `Socket ${socket.id} (user ${socket.user.id}) denied access to field:${parsedFieldId}`
+        );
+        return;
+      }
 
-    socket.join(room);
-
-    console.log(`${socket.id} joined ${room}`);
+      const room = `field:${parsedFieldId}`;
+      socket.join(room);
+      console.log(`${socket.id} joined ${room}`);
+    } catch (err) {
+      console.error("Error verifying field ownership on socket join:", err);
+    }
   });
 
   socket.on("field:leave", (fieldId) => {
@@ -66,9 +142,7 @@ io.on("connection", (socket) => {
     }
 
     const room = `field:${parsedFieldId}`;
-
     socket.leave(room);
-
     console.log(`${socket.id} left ${room}`);
   });
 
@@ -79,12 +153,13 @@ io.on("connection", (socket) => {
 
 // ================= MQTT =================
 
-// Truyền io để MQTT có thể emit dữ liệu
 connectMqtt(io);
 
 // ================= START SERVER =================
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
   console.log(`Server is running on port ${PORT}`);
+  await initExtraTables();
   startHistoryAggregationJob();
+  startIrrigationScheduleJob(io);
 });

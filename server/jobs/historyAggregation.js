@@ -132,6 +132,23 @@ const startHistoryAggregationJob = () => {
         }
     );
 
+    cron.schedule(
+        '30 0 * * *',
+        async () => {
+            try {
+                const result = await deviceDataHistoryModel.cleanupOldRealtimeData(7);
+                console.log('[Realtime data cleanup] Deleted old rows:', result.affectedRows);
+            } catch (error) {
+                console.error('[Realtime data cleanup] Failed:', error);
+            }
+        },
+        {
+            name: 'daily-realtime-data-cleanup',
+            timezone: 'Asia/Ho_Chi_Minh',
+            noOverlap: true
+        }
+    );
+
     console.log(
         'History aggregation job initialized'
     );

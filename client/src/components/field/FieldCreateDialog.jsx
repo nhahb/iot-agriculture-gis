@@ -1,67 +1,159 @@
+import { useState } from "react";
 import { toast } from "sonner";
+import { AlertCircle, Check, LoaderCircle, MapPinned, X } from "lucide-react";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
+import { fieldSchema, validateWithSchema } from "@/lib/validations";
 
 const FieldCreateDialog = ({
-    pendingFeature,
-    setPendingFeature,
-    createField,
-    drawRef,
-    fieldName,
-    setFieldName,
-    fieldAddress,
-    setFieldAddress
+  pendingFeature,
+  setPendingFeature,
+  createField,
+  drawRef,
+  fieldName,
+  setFieldName,
+  fieldAddress,
+  setFieldAddress,
 }) => {
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const handleSaveField = async () =>{
-    if(!fieldName || !pendingFeature) return;
-    try{
-      await createField({ name: fieldName, geometry: pendingFeature.geometry, address: fieldAddress });
-      setFieldName('');
-      setFieldAddress('');
-      drawRef.current.delete(pendingFeature.id);
+  if (!pendingFeature) return null;
+
+  const handleSaveField = async (e) => {
+    e?.preventDefault();
+    if (isSubmitting) return;
+
+    const validation = validateWithSchema(fieldSchema, {
+      name: fieldName,
+      address: fieldAddress,
+    });
+
+    if (!validation.success) {
+      setErrors(validation.errors);
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      setErrors({});
+
+      await createField({
+        name: validation.data.name,
+        geometry: pendingFeature.geometry,
+        address: validation.data.address || "",
+      });
+
+      setFieldName("");
+      setFieldAddress("");
+      drawRef.current?.delete(pendingFeature.id);
       setPendingFeature(null);
-      toast.success('Tạo field thành công');
-    } catch (err){
-      console.log(err);
-      toast.error('Tạo field thất bại');
+      toast.success("Tạo khu vực canh tác thành công");
+    } catch (err) {
+      console.error(err);
+      toast.error("Tạo khu vực thất bại");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCancelField = () => {
-    setFieldName('');
-    setFieldAddress('');
-    drawRef.current.delete(pendingFeature.id);
+    if (isSubmitting) return;
+    setFieldName("");
+    setFieldAddress("");
+    setErrors({});
+    drawRef.current?.delete(pendingFeature.id);
     setPendingFeature(null);
   };
 
   return (
-    <>
-    {
-      pendingFeature&&(
-      <div
-      className='
-      absolute
-        top-4
-        left-1/2
-        -translate-x-1/2
-        bg-white
-        shadow-lg
-        rounded-lg
-        p-3
-        flex gap-2
-        z-20
-      '
+    <div className="pointer-events-auto absolute left-1/2 top-4 z-50 w-full max-w-lg -translate-x-1/2 px-4">
+      <form
+        onSubmit={handleSaveField}
+        className="furrow-entry p-4 text-ink"
       >
-        <p>Đặt tên khu vực</p>
-        <Input type="text" value = {fieldName} onChange = {(e)=>setFieldName(e.target.value)}></Input>
-        <Input type="text" value = {fieldAddress} onChange = {(e)=>setFieldAddress(e.target.value)} placeholder="Địa chỉ"></Input>
-        <Button onClick = {handleSaveField}>Lưu</Button>
-        <Button variant='destructive' onClick = {handleCancelField}>Xóa</Button>
-      </div>
-      )
-    }
-    </>
+        <div className="mb-3 flex items-center gap-2.5 border-b border-rule pb-3">
+          <div className="flex size-8 items-center justify-center rounded-pill bg-signal text-signal-ink">
+            <MapPinned className="size-4" />
+          </div>
+          <div>
+            <h3 className="font-display text-sm font-semibold text-ink">
+              Lưu khu vực canh tác mới
+            </h3>
+            <p className="text-xs text-ink-muted">
+              Nhập tên và địa chỉ cho vùng đa giác vừa vẽ
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Input
+              type="text"
+              value={fieldName}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                setFieldName(e.target.value);
+                if (errors.name) setErrors((prev) => ({ ...prev, name: "" }));
+              }}
+              placeholder="Tên khu vực (bắt buộc)"
+              className={`h-9 rounded-pill bg-paper text-xs text-ink placeholder:text-ink-muted ${
+                errors.name ? "border-error" : "border-rule-strong"
+              }`}
+            />
+            {errors.name && (
+              <p className="flex items-center gap-1 text-xs text-error">
+                <AlertCircle className="size-3" />
+                {errors.name}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <Input
+              type="text"
+              value={fieldAddress}
+              disabled={isSubmitting}
+              onChange={(e) => {
+                setFieldAddress(e.target.value);
+                if (errors.address)
+                  setErrors((prev) => ({ ...prev, address: "" }));
+              }}
+              placeholder="Địa chỉ hoặc mô tả vị trí"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+          </div>
+        </div>
+
+        <div className="mt-3 flex justify-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isSubmitting}
+            onClick={handleCancelField}
+            className="furrow-key h-8 px-3 text-xs font-medium hover:bg-paper-3"
+          >
+            <X className="mr-1 size-3.5" />
+            Hủy vùng vẽ
+          </Button>
+
+          <Button
+            type="submit"
+            size="sm"
+            disabled={isSubmitting}
+            className="furrow-key-primary h-8 px-3 text-xs font-medium"
+          >
+            {isSubmitting ? (
+              <LoaderCircle className="mr-1.5 size-3.5 motion-safe:animate-spin" />
+            ) : (
+              <Check className="mr-1.5 size-3.5" />
+            )}
+            Lưu khu vực
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 };
 

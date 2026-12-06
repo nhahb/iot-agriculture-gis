@@ -12,7 +12,18 @@ const findDeviceByFieldId = async (fieldId) =>{
     return rows;
 };
 
-const createDevice = async (fieldId, name, threshold, status, geometry) => {
+const createDevice = async (fieldId, name, threshold, status, geometry, deviceCode = null) => {
+    if (deviceCode) {
+        const [result] = await pool.execute(
+            `
+            INSERT INTO devices(field_id, name, threshold, status, location, device_code)
+            VALUES(?, ?, ?, ?, ST_GeomFromGeoJSON(?), ?)
+            `,
+            [fieldId, name, threshold, status, JSON.stringify(geometry), deviceCode]
+        );
+        return result;
+    }
+
     const [result] = await pool.execute(
         `
         INSERT INTO devices(field_id, name, threshold, status, location)
@@ -23,26 +34,57 @@ const createDevice = async (fieldId, name, threshold, status, geometry) => {
     return result;
 };
 
-const updateDevice = async (idDevice, Data) => {
+const updateDevice = async (idDevice, userId, Data) => {
     const [result] = await pool.execute(
         `
-        UPDATE devices
-        SET name = ?,
-            threshold = ?, status = ?, location = ST_GeomFromGeoJSON(?)
-        WHERE id = ?
+        UPDATE devices d
+        INNER JOIN fields f ON f.id = d.field_id
+        SET d.name = COALESCE(?, d.name),
+            d.device_code = COALESCE(?, d.device_code),
+            d.threshold = COALESCE(?, d.threshold),
+            d.status = COALESCE(?, d.status),
+            d.location = CASE
+                WHEN ? IS NOT NULL THEN ST_GeomFromGeoJSON(?)
+                ELSE d.location
+            END
+        WHERE d.id = ?
+          AND f.user_id = ?
         `,
-        [Data.name, Data.threshold, Data.status, JSON.stringify(Data.geometry), idDevice]
+        [
+            Data.name ?? null,
+            Data.deviceCode !== undefined ? (Data.deviceCode || null) : null,
+            Data.threshold ?? null,
+            Data.status ?? null,
+            Data.geometry ? JSON.stringify(Data.geometry) : null,
+            Data.geometry ? JSON.stringify(Data.geometry) : null,
+            idDevice,
+            userId
+        ]
     );
     return result;
 };
 
-const deleteDevice = async (idDevice) => {
+const deleteDevice = async (idDevice, userId) => {
     const [result] = await pool.execute(
         `
-        DELETE FROM devices
+        DELETE d FROM devices d
+        INNER JOIN fields f ON f.id = d.field_id
+        WHERE d.id = ?
+          AND f.user_id = ?
+        `,
+        [idDevice, userId]
+    );
+    return result;
+};
+
+const updateDeviceStatus = async (deviceId, status) => {
+    const [result] = await pool.execute(
+        `
+        UPDATE devices
+        SET status = ?
         WHERE id = ?
         `,
-        [idDevice]
+        [status, deviceId]
     );
     return result;
 };
@@ -82,6 +124,7 @@ const findDevicesWithLatestData = async (fieldId, userId) => {
       d.name,
       d.threshold,
       d.status,
+      d.irrigation_mode,
       ST_AsGeoJSON(d.location) AS location,
 
       r.id AS data_id,
@@ -130,6 +173,8 @@ const findDeviceByIdAndUserId = async (
             d.name,
             d.threshold,
             d.status,
+            d.device_code,
+            d.irrigation_mode,
             f.name AS field_name
 
         FROM devices d
@@ -181,6 +226,7 @@ const findAllDevicesWithLatestData = async (
         d.name,
         d.threshold,
         d.status,
+        d.irrigation_mode,
         ST_AsGeoJSON(d.location) AS location,
 
         f.name AS field_name,
@@ -218,13 +264,61 @@ const findAllDevicesWithLatestData = async (
   return rows;
 };
 
+const updateDeviceMode = async (
+  deviceId,
+  mode
+) => {
+  const [result] = await pool.execute(
+    `
+      UPDATE devices
+      SET irrigation_mode = ?
+      WHERE id = ?
+    `,
+    [mode, deviceId]
+  );
+
+  return result;
+};
+
+const updateDeviceThreshold = async (
+  deviceId,
+  threshold
+) => {
+  const [result] = await pool.execute(
+    `
+      UPDATE devices
+      SET threshold = ?
+      WHERE id = ?
+    `,
+    [threshold, deviceId]
+  );
+
+  return result;
+};
+
+const findDeviceById = async (deviceId) => {
+  const [rows] = await pool.execute(
+  `
+  SELECT field_id, name, threshold, status, ST_AsGeoJSON(location) AS geometry, device_code, irrigation_mode
+  FROM devices
+  WHERE id = ?
+  `,
+  [deviceId]
+  );
+  return rows[0];
+};
+
 module.exports = {
     findDeviceByFieldId,
     createDevice,
     updateDevice,
     deleteDevice,
+    updateDeviceStatus,
     findDeviceByDeviceCode,
     findDevicesWithLatestData,
     findDeviceByIdAndUserId,
-    findAllDevicesWithLatestData
+    findAllDevicesWithLatestData,
+    updateDeviceMode,
+    updateDeviceThreshold,
+    findDeviceById
 };

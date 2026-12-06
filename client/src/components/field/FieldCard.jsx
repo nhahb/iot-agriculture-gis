@@ -1,59 +1,77 @@
-const statusColor = {
-  healthy: "bg-green-500",
-  warning: "bg-yellow-500",
-  critical: "bg-red-500",
-};
+import { area as calculateArea } from "@turf/area";
+import { MapPin, Ruler } from "lucide-react";
+import { formatFieldArea } from "@/map/fieldLayers";
 
-const formatArea = (areaM2) => {
-  const area = Number(areaM2);
-
-  if (!area || Number.isNaN(area)) {
-    return "Chưa có diện tích";
+const getFieldAreaLabel = (field) => {
+  if (Number(field?.area_m2) > 0) {
+    return formatFieldArea(field.area_m2);
   }
 
-  if (area >= 10000) {
-    return `${(area / 10000).toFixed(2)} ha`;
+  try {
+    const geometry =
+      typeof field.geometry === "string"
+        ? JSON.parse(field.geometry)
+        : field.geometry;
+    if (geometry) {
+      const computed = calculateArea({
+        type: "Feature",
+        geometry,
+        properties: {},
+      });
+      return formatFieldArea(computed);
+    }
+  } catch {
+    // ignore parse error
   }
 
-  return `${Math.round(area).toLocaleString("vi-VN")} m²`;
+  return "Chưa tính diện tích";
 };
 
-const FieldCard = ({ field, onClick }) => {
+const FieldCard = ({ field, isSelected = false, onClick }) => {
   return (
     <button
-      className="group rounded-2xl border border-zinc-800 p-4 text-left transition hover:border-green-500 hover:bg-zinc-800"
+      type="button"
       onClick={onClick}
+      className={`group w-full rounded-card border p-3.5 text-left transition-colors ${
+        isSelected
+          ? "border-ink bg-signal-soft text-ink"
+          : "border-rule bg-paper-2 text-ink hover:border-rule-strong hover:bg-paper-3"
+      }`}
     >
-      {/* TOP */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h3 className="text-base font-medium text-zinc-100">
-            {field.name}
-          </h3>
-        </div>
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="truncate font-display text-sm font-semibold text-ink">
+          {field.name}
+        </h3>
 
-        <div
-          className={`h-3 w-3 rounded-full ${
-            statusColor[field.status] || "bg-zinc-500"
+        <span
+          className={`num shrink-0 rounded-pill px-1.5 py-0.5 text-xs font-medium ${
+            isSelected
+              ? "bg-signal text-signal-ink"
+              : "bg-paper-3 text-ink-muted"
           }`}
-        />
+        >
+          #{field.id}
+        </span>
       </div>
 
-      {/* FIELD INFO */}
-      <div className="mt-3 space-y-2 text-sm">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-zinc-500">Địa chỉ</span>
-
-          <span className="max-w-[170px] truncate font-medium text-zinc-200">
-            {field.address || "Chưa có địa chỉ"}
+      <div className="mt-2.5 space-y-1.5 border-t border-rule pt-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-ink-muted">
+            <MapPin className="size-3" />
+            Địa chỉ
+          </span>
+          <span className="max-w-[165px] truncate font-medium text-ink-2">
+            {field.address || "Chưa cập nhật"}
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-zinc-500">Diện tích</span>
-
-          <span className="font-medium text-zinc-200">
-            {formatArea(field.area_m2)}
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-ink-muted">
+            <Ruler className="size-3" />
+            Diện tích
+          </span>
+          <span className="num font-medium text-green">
+            {getFieldAreaLabel(field)}
           </span>
         </div>
       </div>

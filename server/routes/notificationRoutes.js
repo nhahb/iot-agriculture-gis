@@ -10,5 +10,15 @@ router.patch(
   verifyJWT,
   notificationController.markAsRead,
 );
+router.delete(
+  "/read",
+  verifyJWT,
+  notificationController.deleteReadNotifications,
+);
+router.delete(
+  "/:notificationId",
+  verifyJWT,
+  notificationController.deleteNotification,
+);
 
 module.exports = router;

@@ -1,20 +1,13 @@
-
-import {
-  useEffect,
-  useState,
-} from "react";
-
+import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-
-import {
-  Badge,
-} from "@/components/ui/badge";
-
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Thermometer,
   Droplets,
@@ -24,51 +17,33 @@ import {
   Cpu,
   Clock3,
   LoaderCircle,
+  Pencil,
+  Trash2,
+  Search,
+  Check,
+  X,
+  AlertCircle,
+  CalendarClock,
+  History,
+  Timer,
 } from "lucide-react";
-
 import { toast } from "sonner";
 import useAxiosPrivate from "@/hooks/useAxiosPrivate";
+import useAuth from "@/hooks/useAuth";
+import socket from "@/api/socket";
+import ConfirmDialog from "@/components/ui/confirm-dialog";
+import DeviceAutomationDialog from "@/components/device/DeviceAutomationDialog";
+import {
+  convertSoilAdcToPercent,
+  MAX_SOIL_THRESHOLD,
+} from "@/config/constants";
+import { deviceEditSchema, validateWithSchema } from "@/lib/validations";
 
-const SOIL_DRY_ADC = 3200;
-const SOIL_WET_ADC = 1300;
-
-const convertSoilAdcToPercent = (adc) => {
-  if (
-    adc === null ||
-    adc === undefined
-  ) {
-    return null;
-  }
-
-  const adcValue = Number(adc);
-
-  if (!Number.isFinite(adcValue)) {
-    return null;
-  }
-
-  const percentage =
-    ((SOIL_DRY_ADC - adcValue) /
-      (SOIL_DRY_ADC - SOIL_WET_ADC)) *
-    100;
-
-  return Math.round(
-    Math.min(
-      100,
-      Math.max(0, percentage)
-    )
-  );
-};
-
-const formatValue = (
-  value,
-  unit = ""
-) => {
+const formatValue = (value, unit = "") => {
   const numericValue = Number(value);
-
   if (!Number.isFinite(numericValue)) {
     return "--";
   }
-
   return `${numericValue.toFixed(1)}${unit}`;
 };
 
@@ -78,7 +53,6 @@ const formatDate = (value) => {
   }
 
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) {
     return "Không xác định";
   }
@@ -93,18 +67,18 @@ const formatDate = (value) => {
   });
 };
 
+const normalizeStatus = (status) => {
+  const raw = String(status || "offline").toLowerCase();
+  if (raw === "active") return "online";
+  if (raw === "inactive") return "offline";
+  return raw;
+};
+
 const statusStyles = {
-  online:
-    "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-
-  warning:
-    "border-amber-500/20 bg-amber-500/10 text-amber-400",
-
-  critical:
-    "border-red-500/20 bg-red-500/10 text-red-400",
-
-  offline:
-    "border-zinc-700 bg-zinc-800 text-zinc-400",
+  online: "border-green-rule bg-green-soft text-green",
+  warning: "border-warn-rule bg-warn-soft text-warn",
+  critical: "border-error-rule bg-error-soft text-error",
+  offline: "border-rule bg-paper-3 text-ink-muted",
 };
 
 const statusLabels = {
@@ -115,14 +89,37 @@ const statusLabels = {
 };
 
 const Device = () => {
-  const axiosPrivate =
-    useAxiosPrivate();
+  const axiosPrivate = useAxiosPrivate();
+  const { auth } = useAuth();
 
-  const [devices, setDevices] =
-    useState([]);
+  const [devices, setDevices] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
-  const [isLoading, setIsLoading] =
-    useState(true);
+  // Action loading states
+  const [busyDeviceId, setBusyDeviceId] = useState(null);
+
+  // Inline editing state
+  const [editingDeviceId, setEditingDeviceId] = useState(null);
+  const [editName, setEditName] = useState("");
+  const [editCode, setEditCode] = useState("");
+  const [editThreshold, setEditThreshold] = useState("30");
+  const [editErrors, setEditErrors] = useState({});
+  const [deviceToDelete, setDeviceToDelete] = useState(null);
+
+  // Safety timer selection per device & automation dialog
+  const [timerMinutesByDevice, setTimerMinutesByDevice] = useState({});
+  const [automationModal, setAutomationModal] = useState({
+    device: null,
+    tab: "schedules",
+  });
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -130,29 +127,15 @@ const Device = () => {
     const fetchDevices = async () => {
       try {
         setIsLoading(true);
-
-        const response =
-          await axiosPrivate.get(
-            "/device/all"
-          );
-
+        const response = await axiosPrivate.get("/device/all");
         const receivedDevices =
-          response.data.devices ??
-          response.data ??
-          [];
+          response.data.devices ?? response.data ?? [];
 
-        if (
-          isMounted &&
-          Array.isArray(receivedDevices)
-        ) {
+        if (isMounted && Array.isArray(receivedDevices)) {
           setDevices(receivedDevices);
         }
       } catch (error) {
-        console.error(
-          "Fetch devices error:",
-          error
-        );
-
+        console.error("Fetch devices error:", error);
         if (isMounted) {
           toast.error(
             error.response?.data?.message ||
@@ -173,92 +156,389 @@ const Device = () => {
     };
   }, [axiosPrivate]);
 
+  // Realtime updates via Socket.IO
+  useEffect(() => {
+    if (!auth?.accessToken) return;
+
+    const tokenChanged = socket.auth?.token !== auth.accessToken;
+    socket.auth = { token: auth.accessToken };
+    if (socket.connected && tokenChanged) {
+      socket.disconnect().connect();
+    }
+
+    const handleSensorUpdate = (sensorData) => {
+      setDevices((currentDevices) =>
+        currentDevices.map((device) => {
+          if (Number(device.id) !== Number(sensorData.deviceId)) {
+            return device;
+          }
+
+          return {
+            ...device,
+            status: "online",
+            latestData: {
+              ...device.latestData,
+              temperature: sensorData.temperature,
+              humidity: sensorData.humidity,
+              heatIndexC: sensorData.heatIndexC,
+              soilAdc: sensorData.soilAdc,
+              created_at: sensorData.created_at,
+            },
+          };
+        })
+      );
+    };
+
+    const handleDeviceStatus = (statusData) => {
+      setDevices((currentDevices) =>
+        currentDevices.map((device) => {
+          if (Number(device.id) !== Number(statusData.deviceId)) {
+            return device;
+          }
+
+          return {
+            ...device,
+            status: statusData.deviceStatus || device.status,
+            pumpStatus: statusData.pumpStatus,
+            irrigation_mode:
+              statusData.irrigationMode || device.irrigation_mode,
+            threshold:
+              statusData.threshold !== null &&
+              statusData.threshold !== undefined
+                ? statusData.threshold
+                : device.threshold,
+            latestData: {
+              ...device.latestData,
+              pumpStatus: statusData.pumpStatus,
+              threshold: statusData.threshold,
+              offThreshold: statusData.offThreshold,
+            },
+          };
+        })
+      );
+    };
+
+    const handleDeviceTimer = (timerData) => {
+      setDevices((currentDevices) =>
+        currentDevices.map((device) => {
+          if (Number(device.id) !== Number(timerData.deviceId)) {
+            return device;
+          }
+          return {
+            ...device,
+            activeTimer: timerData.endsAt
+              ? {
+                  endsAt: timerData.endsAt,
+                  durationMinutes: timerData.durationMinutes,
+                  source: timerData.source,
+                }
+              : null,
+          };
+        })
+      );
+    };
+
+    socket.on("sensor:update", handleSensorUpdate);
+    socket.on("device:status", handleDeviceStatus);
+    socket.on("device:timer", handleDeviceTimer);
+
+    if (!socket.connected) {
+      socket.connect();
+    }
+
+    return () => {
+      socket.off("sensor:update", handleSensorUpdate);
+      socket.off("device:status", handleDeviceStatus);
+      socket.off("device:timer", handleDeviceTimer);
+    };
+  }, [auth?.accessToken]);
+
+  const filteredDevices = useMemo(() => {
+    return devices.filter((device) => {
+      const normalized = normalizeStatus(device.status);
+      if (statusFilter !== "all" && normalized !== statusFilter) {
+        return false;
+      }
+
+      const query = searchQuery.trim().toLowerCase();
+      if (!query) return true;
+
+      const nameMatch = String(device.name || "")
+        .toLowerCase()
+        .includes(query);
+      const codeMatch = String(
+        device.deviceCode || device.device_code || ""
+      )
+        .toLowerCase()
+        .includes(query);
+      const fieldMatch = String(
+        device.fieldName || device.field_name || ""
+      )
+        .toLowerCase()
+        .includes(query);
+
+      return nameMatch || codeMatch || fieldMatch;
+    });
+  }, [devices, searchQuery, statusFilter]);
+
+  const handleTogglePump = async (device, isPumpOn) => {
+    const nextPump = isPumpOn ? "off" : "on";
+    const selectedDuration =
+      nextPump === "on"
+        ? Number(timerMinutesByDevice[device.id] ?? 10)
+        : 0;
+
+    try {
+      setBusyDeviceId(device.id);
+      const response = await axiosPrivate.patch(`/device/${device.id}/pump`, {
+        pump: nextPump,
+        durationMinutes: selectedDuration,
+      });
+
+      const returnedTimer = response.data?.activeTimer ?? null;
+
+      setDevices((prev) =>
+        prev.map((item) =>
+          item.id === device.id
+            ? {
+                ...item,
+                pumpStatus: nextPump,
+                activeTimer: nextPump === "on" ? returnedTimer : null,
+                latestData: {
+                  ...item.latestData,
+                  pumpStatus: nextPump,
+                },
+              }
+            : item
+        )
+      );
+
+      toast.success(
+        response.data?.message ||
+          (nextPump === "on"
+            ? `Đã gửi lệnh bật máy bơm (${device.name})`
+            : `Đã gửi lệnh tắt máy bơm (${device.name})`)
+      );
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message ||
+          "Không thể gửi lệnh điều khiển máy bơm"
+      );
+    } finally {
+      setBusyDeviceId(null);
+    }
+  };
+
+  const handleToggleMode = async (device) => {
+    const currentMode =
+      String(device.irrigation_mode || "auto").toLowerCase() === "manual"
+        ? "manual"
+        : "auto";
+    const nextMode = currentMode === "auto" ? "manual" : "auto";
+
+    try {
+      setBusyDeviceId(device.id);
+      await axiosPrivate.patch(`/device/${device.id}/mode`, {
+        mode: nextMode,
+      });
+
+      setDevices((prev) =>
+        prev.map((item) =>
+          item.id === device.id
+            ? { ...item, irrigation_mode: nextMode }
+            : item
+        )
+      );
+
+      toast.success(
+        `Đã chuyển ${device.name} sang chế độ ${nextMode.toUpperCase()}`
+      );
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Không thể đổi chế độ tưới"
+      );
+    } finally {
+      setBusyDeviceId(null);
+    }
+  };
+
+  const startEditingDevice = (device) => {
+    setEditingDeviceId(device.id);
+    setEditName(device.name || "");
+    setEditCode(device.deviceCode ?? device.device_code ?? "");
+    setEditThreshold(String(device.threshold ?? 30));
+    setEditErrors({});
+  };
+
+  const handleSaveEdit = async (device) => {
+    const validation = validateWithSchema(deviceEditSchema, {
+      name: editName,
+      deviceCode: editCode || "",
+      threshold: editThreshold,
+    });
+
+    if (!validation.success) {
+      setEditErrors(validation.errors);
+      return;
+    }
+
+    const parsedThreshold = validation.data.threshold;
+
+    try {
+      setBusyDeviceId(device.id);
+      setEditErrors({});
+      const response = await axiosPrivate.put(`/device/${device.id}`, {
+        name: validation.data.name,
+        deviceCode: validation.data.deviceCode || "",
+        threshold: parsedThreshold,
+      });
+
+      const updated = response.data?.device || {};
+
+      setDevices((prev) =>
+        prev.map((item) =>
+          item.id === device.id
+            ? {
+                ...item,
+                name: updated.name ?? validation.data.name,
+                deviceCode:
+                  updated.deviceCode ?? (validation.data.deviceCode || ""),
+                device_code:
+                  updated.device_code ?? (validation.data.deviceCode || ""),
+                threshold: parsedThreshold,
+              }
+            : item
+        )
+      );
+
+      toast.success("Đã cập nhật thông tin thiết bị");
+      setEditingDeviceId(null);
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Cập nhật thiết bị thất bại"
+      );
+    } finally {
+      setBusyDeviceId(null);
+    }
+  };
+
+  const handleConfirmDeleteDevice = async () => {
+    if (!deviceToDelete) return;
+    try {
+      setBusyDeviceId(deviceToDelete.id);
+      await axiosPrivate.delete(`/device/${deviceToDelete.id}`);
+      setDevices((prev) =>
+        prev.filter((item) => item.id !== deviceToDelete.id)
+      );
+      toast.success(`Đã xóa thiết bị "${deviceToDelete.name}"`);
+      setDeviceToDelete(null);
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Không thể xóa thiết bị"
+      );
+    } finally {
+      setBusyDeviceId(null);
+    }
+  };
+
   return (
-    <main className="min-h-screen bg-zinc-950 p-4 text-white md:p-6">
+    <main className="min-h-screen bg-paper p-4 text-ink md:p-6">
       <div className="mx-auto max-w-7xl space-y-6">
         {/* HEADER */}
-        <header>
+        <header className="flex flex-col justify-between gap-4 border-b border-ink pb-5 sm:flex-row sm:items-end">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
+            <div className="flex size-10 items-center justify-center rounded-pill bg-signal text-signal-ink">
               <Cpu className="size-5" />
             </div>
 
             <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">
+              <h1 className="font-display text-2xl font-semibold text-ink">
                 Danh sách thiết bị
               </h1>
 
-              <p className="mt-1 text-sm text-zinc-500">
-                Theo dõi trạng thái và dữ liệu
-                cảm biến trong hệ thống
+              <p className="mt-1 text-sm text-ink-muted">
+                Theo dõi dữ liệu cảm biến thời gian thực và điều khiển từ xa
               </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tên, mã thiết bị, khu vực…"
+                className="h-9 rounded-pill border-rule-strong bg-paper-2 pl-9 text-sm text-ink placeholder:text-ink-muted"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {["all", "online", "offline"].map((filterKey) => (
+                <Button
+                  key={filterKey}
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === filterKey ? "default" : "outline"}
+                  onClick={() => setStatusFilter(filterKey)}
+                  className={
+                    statusFilter === filterKey
+                      ? "furrow-key-primary h-9 px-3 text-xs font-medium"
+                      : "furrow-key h-9 px-3 text-xs font-medium hover:bg-paper-3"
+                  }
+                >
+                  {filterKey === "all"
+                    ? "Tất cả"
+                    : filterKey === "online"
+                      ? "Online"
+                      : "Offline"}
+                </Button>
+              ))}
             </div>
           </div>
         </header>
 
         {/* LOADING */}
         {isLoading ? (
-          <div className="flex min-h-64 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/40">
-            <div className="flex items-center gap-2 text-sm text-zinc-500">
-              <LoaderCircle className="size-4 animate-spin" />
-              Đang tải thiết bị...
+          <div className="furrow-sheet flex min-h-64 items-center justify-center">
+            <div className="flex items-center gap-2 text-sm text-ink-muted">
+              <LoaderCircle className="size-4 motion-safe:animate-spin" />
+              Đang tải thiết bị…
             </div>
           </div>
-        ) : devices.length === 0 ? (
-          /* EMPTY */
-          <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center">
-            <Cpu className="mb-3 size-9 text-zinc-600" />
-
-            <p className="font-medium text-zinc-300">
-              Chưa có thiết bị
-            </p>
-
-            <p className="mt-1 text-sm text-zinc-600">
-              Các thiết bị được thêm vào hệ
-              thống sẽ xuất hiện tại đây.
+        ) : filteredDevices.length === 0 ? (
+          <div className="flex min-h-64 flex-col items-center justify-center rounded-card border border-dashed border-rule-strong bg-paper-2 p-8 text-center">
+            <Cpu className="mb-3 size-8 text-ink-muted" />
+            <p className="font-medium text-ink">Không tìm thấy thiết bị</p>
+            <p className="mt-1 text-sm text-ink-muted">
+              Hãy thêm thiết bị từ bản đồ Dashboard hoặc đổi bộ lọc tìm kiếm.
             </p>
           </div>
         ) : (
-          /* DEVICE CARDS */
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {devices.map((device) => {
+            {filteredDevices.map((device) => {
               const latestData =
-                device.latestData ??
-                device.latest_data ??
-                {};
+                device.latestData ?? device.latest_data ?? {};
 
-              const normalizedStatus =
-                String(
-                  device.status || "offline"
-                ).toLowerCase();
-
+              const normalizedStatus = normalizeStatus(device.status);
               const statusClass =
-                statusStyles[
-                  normalizedStatus
-                ] || statusStyles.offline;
-
+                statusStyles[normalizedStatus] || statusStyles.offline;
               const statusLabel =
-                statusLabels[
-                  normalizedStatus
-                ] || "Offline";
+                statusLabels[normalizedStatus] || "Offline";
 
-              const soilPercentage =
-                Number.isFinite(
-                  Number(
-                    latestData.soilMoisture ??
-                      latestData.soil_moisture
-                  )
+              const soilPercentage = Number.isFinite(
+                Number(
+                  latestData.soilMoisture ?? latestData.soil_moisture
                 )
-                  ? Math.round(
-                      Number(
-                        latestData.soilMoisture ??
-                          latestData.soil_moisture
-                      )
+              )
+                ? Math.round(
+                    Number(
+                      latestData.soilMoisture ?? latestData.soil_moisture
                     )
-                  : convertSoilAdcToPercent(
-                      latestData.soilAdc ??
-                        latestData.soil_adc
-                    );
+                  )
+                : convertSoilAdcToPercent(
+                    latestData.soilAdc ?? latestData.soil_adc
+                  );
 
               const rawPumpStatus =
                 latestData.pumpStatus ??
@@ -271,9 +551,13 @@ const Device = () => {
                 rawPumpStatus === true ||
                 rawPumpStatus === 1 ||
                 rawPumpStatus === "1" ||
-                String(
-                  rawPumpStatus
-                ).toLowerCase() === "on";
+                String(rawPumpStatus).toLowerCase() === "on";
+
+              const mode =
+                String(device.irrigation_mode || "auto").toLowerCase() ===
+                "manual"
+                  ? "manual"
+                  : "auto";
 
               const updatedAt =
                 latestData.created_at ??
@@ -291,169 +575,416 @@ const Device = () => {
                 device.device_code ??
                 `Device #${device.id}`;
 
+              const isEditing = editingDeviceId === device.id;
+              const isBusy = busyDeviceId === device.id;
+              const soilRatio =
+                soilPercentage !== null
+                  ? Math.max(0, Math.min(1, soilPercentage / 100))
+                  : 0;
+
               return (
                 <Card
                   key={device.id}
-                  className="
-                    overflow-hidden rounded-2xl
-                    border-zinc-800
-                    bg-zinc-900/60
-                    text-white
-                    shadow-lg shadow-black/10
-                    transition-colors
-                    hover:border-zinc-700
-                  "
+                  className="furrow-sheet overflow-hidden text-ink shadow-none transition-colors hover:border-rule-strong"
                 >
-                  <CardHeader className="border-b border-zinc-800/80 p-4">
+                  <CardHeader className="border-b border-rule p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400">
-                          <Cpu className="size-5" />
+                        <div className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-paper-3 text-ink">
+                          <Cpu className="size-4.5" />
                         </div>
 
                         <div className="min-w-0">
-                          <CardTitle className="truncate text-base text-zinc-100">
-                            {device.name ||
-                              "Thiết bị chưa đặt tên"}
+                          <CardTitle className="truncate font-display text-base text-ink">
+                            {device.name || "Thiết bị chưa đặt tên"}
                           </CardTitle>
-
-                          <p className="mt-1 truncate text-xs text-zinc-500">
-                            {deviceCode}
+                          <p className="num mt-0.5 truncate text-xs text-ink-muted">
+                            Mã MQTT: {deviceCode}
                           </p>
                         </div>
                       </div>
 
-                      <Badge
-                        variant="outline"
-                        className={statusClass}
-                      >
-                        {statusLabel}
-                      </Badge>
+                      <div className="flex items-center gap-1">
+                        <Badge variant="outline" className={statusClass}>
+                          {statusLabel}
+                        </Badge>
+
+                        <button
+                          type="button"
+                          title="Chỉnh sửa thiết bị"
+                          aria-label="Chỉnh sửa thiết bị"
+                          onClick={() => startEditingDevice(device)}
+                          className="rounded-pill p-1.5 text-ink-muted transition-colors hover:bg-paper-3 hover:text-ink"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          title="Xóa thiết bị"
+                          aria-label="Xóa thiết bị"
+                          disabled={isBusy}
+                          onClick={() => setDeviceToDelete(device)}
+                          className="rounded-pill p-1.5 text-error transition-colors hover:bg-error-soft disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="mt-3 flex items-center gap-1.5 text-xs text-zinc-500">
-                      <MapPin className="size-3.5 shrink-0" />
+                    <div className="mt-3 flex items-center justify-between text-xs text-ink-muted">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <MapPin className="size-3.5 shrink-0" />
+                        <span className="truncate">{fieldName}</span>
+                      </div>
 
-                      <span className="truncate">
-                        {fieldName}
+                      <span className="num shrink-0 font-medium text-ink-2">
+                        Ngưỡng: {device.threshold ?? 30}%
                       </span>
                     </div>
                   </CardHeader>
 
                   <CardContent className="space-y-4 p-4">
-                    {/* TEMPERATURE */}
-                    <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
-                      <div className="flex items-center gap-2 text-sm text-zinc-400">
-                        <Thermometer className="size-4 text-red-400" />
-                        Nhiệt độ
+                    {isEditing ? (
+                      <div className="space-y-3 rounded-pill border border-rule-strong bg-paper p-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-ink-2">
+                            Tên thiết bị
+                          </label>
+                          <Input
+                            value={editName}
+                            onChange={(e) => {
+                              setEditName(e.target.value);
+                              if (editErrors.name)
+                                setEditErrors((prev) => ({
+                                  ...prev,
+                                  name: "",
+                                }));
+                            }}
+                            className={`h-8 rounded-pill bg-paper-2 text-xs text-ink ${
+                              editErrors.name
+                                ? "border-error"
+                                : "border-rule-strong"
+                            }`}
+                          />
+                          {editErrors.name && (
+                            <p className="flex items-center gap-1 text-xs text-error">
+                              <AlertCircle className="size-3" />
+                              {editErrors.name}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Mã MQTT
+                            </label>
+                            <Input
+                              value={editCode}
+                              placeholder="unit01"
+                              onChange={(e) => {
+                                setEditCode(e.target.value);
+                                if (editErrors.deviceCode)
+                                  setEditErrors((prev) => ({
+                                    ...prev,
+                                    deviceCode: "",
+                                  }));
+                              }}
+                              className={`num h-8 rounded-pill bg-paper-2 text-xs text-ink ${
+                                editErrors.deviceCode
+                                  ? "border-error"
+                                  : "border-rule-strong"
+                              }`}
+                            />
+                            {editErrors.deviceCode && (
+                              <p className="flex items-center gap-1 text-xs text-error">
+                                <AlertCircle className="size-3" />
+                                {editErrors.deviceCode}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Ngưỡng ẩm (0-{MAX_SOIL_THRESHOLD}%)
+                            </label>
+                            <Input
+                              type="number"
+                              min="0"
+                              max={MAX_SOIL_THRESHOLD}
+                              value={editThreshold}
+                              onChange={(e) => {
+                                setEditThreshold(e.target.value);
+                                if (editErrors.threshold)
+                                  setEditErrors((prev) => ({
+                                    ...prev,
+                                    threshold: "",
+                                  }));
+                              }}
+                              className={`num h-8 rounded-pill bg-paper-2 text-xs text-ink ${
+                                editErrors.threshold
+                                  ? "border-error"
+                                  : "border-rule-strong"
+                              }`}
+                            />
+                            {editErrors.threshold && (
+                              <p className="flex items-center gap-1 text-xs text-error">
+                                <AlertCircle className="size-3" />
+                                {editErrors.threshold}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex gap-2 pt-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => handleSaveEdit(device)}
+                            className="furrow-key-primary h-8 flex-1 text-xs font-medium"
+                          >
+                            <Check className="mr-1 size-3.5" />
+                            Lưu
+                          </Button>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setEditingDeviceId(null)}
+                            className="furrow-key h-8 px-3 text-xs font-medium hover:bg-paper-3"
+                          >
+                            <X className="mr-1 size-3.5" />
+                            Hủy
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* TEMPERATURE & HUMIDITY */}
+                    <div className="grid grid-cols-2 divide-x divide-rule overflow-hidden rounded-pill border border-rule bg-paper">
+                      <div className="flex items-center justify-between p-3">
+                        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <Thermometer className="size-3.5 text-error" />
+                          Nhiệt độ
+                        </div>
+                        <span className="num text-sm font-medium text-ink">
+                          {formatValue(latestData.temperature, "°C")}
+                        </span>
                       </div>
 
-                      <span className="font-semibold text-zinc-100">
-                        {formatValue(
-                          latestData.temperature,
-                          "°C"
-                        )}
-                      </span>
-                    </div>
-
-                    {/* HUMIDITY */}
-                    <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
-                      <div className="flex items-center gap-2 text-sm text-zinc-400">
-                        <Droplets className="size-4 text-sky-400" />
-                        Độ ẩm không khí
+                      <div className="flex items-center justify-between p-3">
+                        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <Droplets className="size-3.5 text-water" />
+                          Độ ẩm KK
+                        </div>
+                        <span className="num text-sm font-medium text-ink">
+                          {formatValue(latestData.humidity, "%")}
+                        </span>
                       </div>
-
-                      <span className="font-semibold text-zinc-100">
-                        {formatValue(
-                          latestData.humidity,
-                          "%"
-                        )}
-                      </span>
                     </div>
 
                     {/* SOIL MOISTURE */}
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
+                    <div className="rounded-pill border border-rule bg-paper p-3">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-sm text-zinc-400">
-                          <Sprout className="size-4 text-emerald-400" />
+                        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <Sprout className="size-4 text-green" />
                           Độ ẩm đất
                         </div>
 
-                        <span className="font-semibold text-zinc-100">
+                        <span className="num text-sm font-semibold text-ink">
                           {soilPercentage !== null
                             ? `${soilPercentage}%`
                             : "--"}
                         </span>
                       </div>
 
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-3">
                         <div
-                          className={`
-                            h-full rounded-full
-                            transition-[width]
-                            ${
-                              soilPercentage ===
-                              null
-                                ? "bg-zinc-600"
-                                : soilPercentage <
-                                    30
-                                  ? "bg-red-500"
-                                  : soilPercentage <
-                                      50
-                                    ? "bg-amber-400"
-                                    : "bg-emerald-500"
-                            }
-                          `}
+                          className={`h-full w-full origin-left rounded-full transition-transform duration-200 ${
+                            soilPercentage === null
+                              ? "bg-rule-strong"
+                              : soilPercentage < (device.threshold ?? 30)
+                                ? "bg-error"
+                                : soilPercentage < 50
+                                  ? "bg-warn"
+                                  : "bg-green"
+                          }`}
                           style={{
-                            width:
-                              soilPercentage !==
-                              null
-                                ? `${soilPercentage}%`
-                                : "0%",
+                            transform: `scaleX(${soilRatio})`,
                           }}
                         />
                       </div>
                     </div>
 
-                    {/* PUMP */}
-                    <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/50 p-3">
-                      <div className="flex items-center gap-2 text-sm text-zinc-400">
-                        <Power
-                          className={`size-4 ${
-                            isPumpOn
-                              ? "text-emerald-400"
-                              : "text-zinc-500"
-                          }`}
-                        />
-
-                        Máy bơm
-                      </div>
-
-                      <Badge
-                        variant="outline"
-                        className={
-                          isPumpOn
-                            ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
-                            : "border-zinc-700 bg-zinc-800 text-zinc-400"
+                    {/* PUMP & MODE CONTROLS */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy || mode !== "manual"}
+                        onClick={() => handleTogglePump(device, isPumpOn)}
+                        title={
+                          mode !== "manual"
+                            ? "Chuyển sang thủ công để bật hoặc tắt bơm"
+                            : "Nhấn để bật hoặc tắt máy bơm"
                         }
+                        className={`flex items-center justify-between rounded-pill border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                          isPumpOn
+                            ? "border-green-rule bg-green-soft"
+                            : "border-rule-strong bg-paper hover:bg-paper-3"
+                        }`}
                       >
-                        {isPumpOn
-                          ? "Đang bật"
-                          : "Đang tắt"}
-                      </Badge>
+                        <div className="flex items-center gap-1.5 text-xs text-ink-2">
+                          <Power
+                            className={`size-3.5 ${
+                              isPumpOn ? "text-green" : "text-ink-muted"
+                            }`}
+                          />
+                          Máy bơm
+                        </div>
+
+                        <Badge
+                          variant="outline"
+                          className={
+                            isPumpOn
+                              ? "border-green-rule bg-green-soft text-green"
+                              : "border-rule bg-paper-3 text-ink-muted"
+                          }
+                        >
+                          {isPumpOn ? "Bật" : "Tắt"}
+                        </Badge>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleMode(device)}
+                        className={`flex items-center justify-between rounded-pill border p-2.5 text-left transition-colors disabled:opacity-50 ${
+                          mode === "auto"
+                            ? "border-water-rule bg-water-soft"
+                            : "border-warn-rule bg-warn-soft"
+                        }`}
+                      >
+                        <span className="text-xs text-ink-2">Chế độ</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            mode === "auto" ? "text-water" : "text-warn"
+                          }`}
+                        >
+                          {mode === "auto" ? "Tự động" : "Thủ công"}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* SAFETY TIMER & AUTOMATION ACTIONS */}
+                    {mode === "manual" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-pill border border-rule bg-paper px-3 py-2 text-xs">
+                        <span className="flex items-center gap-1.5 text-ink-muted">
+                          <Timer className="size-3.5 text-water" />
+                          Tự tắt bơm sau:
+                        </span>
+
+                        {device.activeTimer?.endsAt &&
+                        new Date(device.activeTimer.endsAt).getTime() >
+                          nowTick ? (
+                          <Badge
+                            variant="outline"
+                            className="num border-green-rule bg-green-soft text-xs text-green"
+                          >
+                            Còn{" "}
+                            {(() => {
+                              const remSec = Math.max(
+                                0,
+                                Math.ceil(
+                                  (new Date(
+                                    device.activeTimer.endsAt
+                                  ).getTime() -
+                                    nowTick) /
+                                    1000
+                                )
+                              );
+                              const m = Math.floor(remSec / 60);
+                              const s = String(remSec % 60).padStart(2, "0");
+                              return `${m}:${s}`;
+                            })()}
+                          </Badge>
+                        ) : (
+                          <div className="flex gap-1">
+                            {[
+                              { value: 0, label: "Không" },
+                              { value: 5, label: "5p" },
+                              { value: 10, label: "10p" },
+                              { value: 15, label: "15p" },
+                              { value: 30, label: "30p" },
+                            ].map((opt) => {
+                              const currentVal = Number(
+                                timerMinutesByDevice[device.id] ?? 10
+                              );
+                              const isSelected = currentVal === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() =>
+                                    setTimerMinutesByDevice((prev) => ({
+                                      ...prev,
+                                      [device.id]: opt.value,
+                                    }))
+                                  }
+                                  className={`rounded-pill px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                    isSelected
+                                      ? "bg-signal text-signal-ink"
+                                      : "bg-paper-3 text-ink-muted hover:text-ink"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setAutomationModal({ device, tab: "schedules" })
+                        }
+                        className="furrow-key h-8 text-xs font-medium hover:bg-paper-3"
+                      >
+                        <CalendarClock className="mr-1.5 size-3.5 text-water" />
+                        Lịch tưới
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setAutomationModal({ device, tab: "logs" })
+                        }
+                        className="furrow-key h-8 text-xs font-medium hover:bg-paper-3"
+                      >
+                        <History className="mr-1.5 size-3.5 text-green" />
+                        Nhật ký bơm
+                      </Button>
                     </div>
 
                     {/* LAST UPDATE */}
-                    <div className="flex items-start gap-2 border-t border-zinc-800 pt-3 text-xs text-zinc-500">
-                      <Clock3 className="mt-0.5 size-3.5 shrink-0" />
-
-                      <div>
-                        <p>Cập nhật gần nhất</p>
-
-                        <p className="mt-0.5 text-zinc-400">
-                          {formatDate(updatedAt)}
-                        </p>
-                      </div>
+                    <div className="flex items-center justify-between border-t border-rule pt-3 text-xs text-ink-muted">
+                      <span className="flex items-center gap-1.5">
+                        <Clock3 className="size-3.5 shrink-0" />
+                        Cập nhật gần nhất
+                      </span>
+                      <span className="num text-ink-2">
+                        {formatDate(updatedAt)}
+                      </span>
                     </div>
                   </CardContent>
                 </Card>
@@ -462,6 +993,24 @@ const Device = () => {
           </div>
         )}
       </div>
+
+      <DeviceAutomationDialog
+        device={automationModal.device}
+        initialTab={automationModal.tab}
+        onClose={() => setAutomationModal({ device: null, tab: "schedules" })}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deviceToDelete)}
+        title="Xóa thiết bị IoT"
+        description={`Bạn có chắc chắn muốn xóa thiết bị "${deviceToDelete?.name || ""}" không? Dữ liệu cảm biến gắn với thiết bị này sẽ không còn hiển thị.`}
+        confirmLabel="Xóa thiết bị"
+        isLoading={Boolean(
+          deviceToDelete && busyDeviceId === deviceToDelete.id
+        )}
+        onConfirm={handleConfirmDeleteDevice}
+        onCancel={() => setDeviceToDelete(null)}
+      />
     </main>
   );
 };

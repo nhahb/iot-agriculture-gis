@@ -1,355 +1,344 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Link } from "react-router-dom";
-import {
   AlertCircle,
-  Leaf,
+  Eye,
+  EyeOff,
+  LoaderCircle,
   LockKeyhole,
   Mail,
+  Sprout,
   UserRound,
 } from "lucide-react";
+import { toast } from "sonner";
 import axios from "../api/axios";
-
-const USER_REGEX = /^[A-z][A-z0-9-_]{3,23}$/;
-const PWD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$%]).{8,24}$/;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { registerSchema, validateWithSchema } from "@/lib/validations";
+import ThemeToggle from "@/components/layout/ThemeToggle";
+import FurrowSurveyCanvas from "@/components/layout/FurrowSurveyCanvas";
 
 function Register() {
   const navigate = useNavigate();
-  const userRef = useRef();
-  const errRef = useRef();
+  const emailRef = useRef(null);
 
-  const [email, setEmail] = useState("");
-  const [validEmail, setValidEmail] = useState(false);
-  const [emailFocus, setEmailFocus] = useState(false);
-
-  const [name, setName] = useState("");
-  const [validName, setValidName] = useState(false);
-  const [nameFocus, setNameFocus] = useState(false);
-
-  const [pwd, setPwd] = useState("");
-  const [validPwd, setValidPwd] = useState(false);
-  const [pwdFocus, setPwdFocus] = useState(false);
-
-  const [matchPwd, setMatchPwd] = useState("");
-  const [validMatch, setValidMatch] = useState(false);
-  const [matchFocus, setMatchFocus] = useState(false);
-
+  const [formData, setFormData] = useState({
+    email: "",
+    name: "",
+    pwd: "",
+    matchPwd: "",
+  });
+  const [showPwd, setShowPwd] = useState(false);
+  const [errors, setErrors] = useState({});
   const [errMsg, setErrMsg] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    userRef.current.focus();
+    emailRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    setValidEmail(EMAIL_REGEX.test(email));
-  }, [email]);
-
-  useEffect(() => {
-    setValidName(USER_REGEX.test(name));
-  }, [name]);
-
-  useEffect(() => {
-    setValidPwd(PWD_REGEX.test(pwd));
-    setValidMatch(pwd === matchPwd);
-  }, [pwd, matchPwd]);
-
-  useEffect(() => {
-    setErrMsg("");
-  }, [name, pwd, matchPwd]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    // if button enabled with JS hack
-    const v1 = USER_REGEX.test(name);
-    const v2 = PWD_REGEX.test(pwd);
-    if (!v1 || !v2) {
-      setErrMsg("Invalid Entry");
-      return;
+  const handleChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: "" }));
     }
-    try {
-      const response = await axios.post(
-        "/register",
-        JSON.stringify({email, name, pwd }),
-        {
-          headers: { "Content-Type": "application/json" },
-          withCredentials: true,
-        },
-      );
-      console.log(response?.data);
-      console.log(JSON.stringify(response));
-      navigate("/login");
-      //clear state and controlled inputs
-      //need value attrib on inputs for this
-      setName("");
-      setPwd("");
-      setMatchPwd("");
-    } catch (err) {
-      if (!err?.response) {
-        setErrMsg("No Server Response");
-      } else if (err.response?.status === 409) {
-        setErrMsg("Username Taken");
-      } else {
-        setErrMsg("Registration Failed");
-      }
-      errRef.current.focus();
+    if (errMsg) {
+      setErrMsg("");
     }
   };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
 
-return (
-  <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-zinc-950 px-4 py-10">
-    {/* Background */}
-    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(34,197,94,0.15),transparent_35%)]" />
+    const validation = validateWithSchema(registerSchema, formData);
+    if (!validation.success) {
+      setErrors(validation.errors);
+      return;
+    }
 
-    <div className="absolute -left-32 top-20 h-72 w-72 rounded-full bg-emerald-500/10 blur-3xl" />
-    <div className="absolute -right-32 bottom-20 h-72 w-72 rounded-full bg-green-500/10 blur-3xl" />
+    setErrors({});
+    setErrMsg("");
 
-    <Card className="relative z-10 w-full max-w-md border-zinc-800 bg-zinc-900/80 shadow-2xl shadow-black/40 backdrop-blur-xl">
-      <CardHeader className="space-y-4 text-center">
-        {/* Logo */}
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">
-          <Leaf className="h-7 w-7" />
+    try {
+      setIsSubmitting(true);
+      await axios.post(
+        "/register",
+        JSON.stringify({
+          email: validation.data.email,
+          name: validation.data.name,
+          pwd: validation.data.pwd,
+        }),
+        {
+          headers: { "Content-Type": "application/json" },
+          withCredentials: true,
+        }
+      );
+
+      toast.success("Đăng ký tài khoản thành công! Vui lòng đăng nhập.");
+      navigate("/login");
+    } catch (err) {
+      let msg = "Đăng ký thất bại, vui lòng thử lại";
+      if (!err?.response) {
+        msg = "Không thể kết nối tới máy chủ";
+      } else if (err.response?.status === 409) {
+        msg = "Email này đã được sử dụng";
+      }
+      setErrMsg(msg);
+      toast.error(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="grid min-h-screen w-full bg-paper text-ink lg:grid-cols-[1.15fr_minmax(0,480px)]">
+      {/* Left Survey Map Field Plate */}
+      <section className="relative hidden flex-col justify-between overflow-hidden border-r border-rule lg:flex">
+        <div className="absolute inset-0">
+          <FurrowSurveyCanvas />
         </div>
 
-        <div className="space-y-2">
-          <CardTitle className="text-2xl font-semibold tracking-tight text-white">
-            Create an account
-          </CardTitle>
+        <header className="relative z-10 flex items-center gap-3 p-8">
+          <div className="flex size-10 items-center justify-center rounded-pill bg-signal text-signal-ink">
+            <Sprout className="size-5" />
+          </div>
+          <span className="font-display text-lg font-semibold text-ink">
+            AgriMonitor
+          </span>
+        </header>
 
-          <CardDescription className="text-zinc-400">
-            Register to manage your fields and IoT devices
-          </CardDescription>
+        <div className="relative z-10 max-w-xl p-8">
+          <div className="furrow-entry p-6">
+            <h1 className="font-display text-2xl font-semibold text-ink">
+              Khởi tạo sổ canh tác và kết nối thiết bị cảm biến ngoài đồng.
+            </h1>
+            <p className="mt-2.5 text-sm leading-6 text-ink-muted">
+              Khoanh vùng đa giác khu vực, gắn trạm đo MQTT và theo dõi biểu đồ
+              biến thiên nhiệt độ, độ ẩm theo từng giờ hoặc từng ngày.
+            </p>
+          </div>
         </div>
-      </CardHeader>
+      </section>
 
-      <CardContent>
-        {/* Server error */}
-        <div
-          ref={errRef}
-          role="alert"
-          aria-live="assertive"
-          className={
-            errMsg
-              ? "mb-5 flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400"
-              : "sr-only"
-          }
-        >
+      {/* Right Registration Column */}
+      <main className="relative flex flex-col justify-between bg-paper-2 px-6 py-8 sm:px-10">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            <div className="flex size-9 items-center justify-center rounded-pill bg-signal text-signal-ink">
+              <Sprout className="size-4.5" />
+            </div>
+            <span className="font-display text-base font-semibold text-ink">
+              AgriMonitor
+            </span>
+          </div>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
+        </div>
+
+        <div className="mx-auto my-6 w-full max-w-sm">
+          <div className="mb-6">
+            <h1 className="font-display text-2xl font-semibold text-ink">
+              Tạo tài khoản mới
+            </h1>
+            <p className="mt-1.5 text-sm text-ink-muted">
+              Đăng ký để bắt đầu giám sát khu vực canh tác và thiết bị IoT.
+            </p>
+          </div>
+
           {errMsg && (
-            <>
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-pill border border-error-rule bg-error-soft p-3 text-xs text-error"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
               <span>{errMsg}</span>
-            </>
+            </div>
           )}
+
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            {/* Email */}
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className="text-xs font-medium text-ink-2">
+                Email
+              </Label>
+
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  ref={emailRef}
+                  type="email"
+                  id="email"
+                  value={formData.email}
+                  placeholder="name@example.com"
+                  autoComplete="email"
+                  onChange={(e) => handleChange("email", e.target.value)}
+                  className={`h-11 rounded-pill bg-paper pl-10 text-sm text-ink placeholder:text-ink-muted ${
+                    errors.email
+                      ? "border-error"
+                      : "border-rule-strong focus-visible:border-ink"
+                  }`}
+                />
+              </div>
+
+              {errors.email && (
+                <p className="flex items-center gap-1 text-xs text-error">
+                  <AlertCircle className="size-3.5 shrink-0" />
+                  {errors.email}
+                </p>
+              )}
+            </div>
+
+            {/* Username */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="username"
+                className="text-xs font-medium text-ink-2"
+              >
+                Tên người dùng
+              </Label>
+
+              <div className="relative">
+                <UserRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  type="text"
+                  id="username"
+                  value={formData.name}
+                  placeholder="Ví dụ: NguyenVanA"
+                  autoComplete="username"
+                  onChange={(e) => handleChange("name", e.target.value)}
+                  className={`h-11 rounded-pill bg-paper pl-10 text-sm text-ink placeholder:text-ink-muted ${
+                    errors.name
+                      ? "border-error"
+                      : "border-rule-strong focus-visible:border-ink"
+                  }`}
+                />
+              </div>
+
+              {errors.name && (
+                <p className="flex items-center gap-1 text-xs text-error">
+                  <AlertCircle className="size-3.5 shrink-0" />
+                  {errors.name}
+                </p>
+              )}
+            </div>
+
+            {/* Password */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="password"
+                className="text-xs font-medium text-ink-2"
+              >
+                Mật khẩu
+              </Label>
+
+              <div className="relative">
+                <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  type={showPwd ? "text" : "password"}
+                  id="password"
+                  value={formData.pwd}
+                  placeholder="8 đến 24 ký tự (chữ hoa, thường, số, !@#$%)"
+                  autoComplete="new-password"
+                  onChange={(e) => handleChange("pwd", e.target.value)}
+                  className={`h-11 rounded-pill bg-paper pl-10 pr-10 text-sm text-ink placeholder:text-ink-muted ${
+                    errors.pwd
+                      ? "border-error"
+                      : "border-rule-strong focus-visible:border-ink"
+                  }`}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-pill p-1 text-ink-muted transition-colors hover:text-ink"
+                  aria-label={showPwd ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
+                  {showPwd ? (
+                    <EyeOff className="size-4" />
+                  ) : (
+                    <Eye className="size-4" />
+                  )}
+                </button>
+              </div>
+
+              {errors.pwd && (
+                <p className="flex items-center gap-1 text-xs text-error">
+                  <AlertCircle className="size-3.5 shrink-0" />
+                  {errors.pwd}
+                </p>
+              )}
+            </div>
+
+            {/* Confirm Password */}
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="confirmPassword"
+                className="text-xs font-medium text-ink-2"
+              >
+                Xác nhận mật khẩu
+              </Label>
+
+              <div className="relative">
+                <LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                <Input
+                  type={showPwd ? "text" : "password"}
+                  id="confirmPassword"
+                  value={formData.matchPwd}
+                  placeholder="Nhập lại mật khẩu"
+                  autoComplete="new-password"
+                  onChange={(e) => handleChange("matchPwd", e.target.value)}
+                  className={`h-11 rounded-pill bg-paper pl-10 text-sm text-ink placeholder:text-ink-muted ${
+                    errors.matchPwd
+                      ? "border-error"
+                      : "border-rule-strong focus-visible:border-ink"
+                  }`}
+                />
+              </div>
+
+              {errors.matchPwd && (
+                <p className="flex items-center gap-1 text-xs text-error">
+                  <AlertCircle className="size-3.5 shrink-0" />
+                  {errors.matchPwd}
+                </p>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="furrow-key-primary mt-2 h-11 w-full text-sm font-medium transition-colors"
+            >
+              {isSubmitting ? (
+                <>
+                  <LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />
+                  Đang tạo tài khoản…
+                </>
+              ) : (
+                "Đăng ký tài khoản"
+              )}
+            </Button>
+
+            <p className="pt-1 text-center text-sm text-ink-muted">
+              Đã có tài khoản?{" "}
+              <Link
+                to="/login"
+                className="font-medium text-ink underline decoration-rule-strong underline-offset-4 transition-colors hover:decoration-ink"
+              >
+                Đăng nhập
+              </Link>
+            </p>
+          </form>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Email */}
-          <div className="space-y-2">
-            <Label htmlFor="email" className="text-zinc-300">
-              Email
-            </Label>
-
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-
-              <Input
-                ref={userRef}
-                type="email"
-                id="email"
-                value={email}
-                placeholder="name@example.com"
-                autoComplete="email"
-                required
-                aria-invalid={email && !validEmail ? "true" : "false"}
-                aria-describedby="email-error"
-                onChange={(e) => setEmail(e.target.value)}
-                onFocus={() => setEmailFocus(true)}
-                onBlur={() => setEmailFocus(false)}
-                className={`h-11 bg-zinc-950/60 pl-10 text-white placeholder:text-zinc-600 ${
-                  email && !validEmail
-                    ? "border-red-500 focus-visible:ring-red-500/20"
-                    : "border-zinc-700 focus-visible:border-emerald-500 focus-visible:ring-emerald-500/20"
-                }`}
-              />
-            </div>
-
-            {emailFocus && email && !validEmail && (
-              <p
-                id="email-error"
-                className="flex items-center gap-1.5 text-xs text-red-400"
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                Please enter a valid email address.
-              </p>
-            )}
-          </div>
-
-          {/* Username */}
-          <div className="space-y-2">
-            <Label htmlFor="username" className="text-zinc-300">
-              Username
-            </Label>
-
-            <div className="relative">
-              <UserRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-
-              <Input
-                type="text"
-                id="username"
-                value={name}
-                placeholder="Enter your username"
-                autoComplete="username"
-                required
-                aria-invalid={name && !validName ? "true" : "false"}
-                aria-describedby="username-error"
-                onChange={(e) => setName(e.target.value)}
-                onFocus={() => setNameFocus(true)}
-                onBlur={() => setNameFocus(false)}
-                className={`h-11 bg-zinc-950/60 pl-10 text-white placeholder:text-zinc-600 ${
-                  name && !validName
-                    ? "border-red-500 focus-visible:ring-red-500/20"
-                    : "border-zinc-700 focus-visible:border-emerald-500 focus-visible:ring-emerald-500/20"
-                }`}
-              />
-            </div>
-
-            {nameFocus && name && !validName && (
-              <p
-                id="username-error"
-                className="flex items-center gap-1.5 text-xs text-red-400"
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                Username must contain 4 to 20 characters.
-              </p>
-            )}
-          </div>
-
-          {/* Password */}
-          <div className="space-y-2">
-            <Label htmlFor="password" className="text-zinc-300">
-              Password
-            </Label>
-
-            <div className="relative">
-              <LockKeyhole className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-
-              <Input
-                type="password"
-                id="password"
-                value={pwd}
-                placeholder="Create a password"
-                autoComplete="new-password"
-                required
-                aria-invalid={pwd && !validPwd ? "true" : "false"}
-                aria-describedby="password-error"
-                onChange={(e) => setPwd(e.target.value)}
-                onFocus={() => setPwdFocus(true)}
-                onBlur={() => setPwdFocus(false)}
-                className={`h-11 bg-zinc-950/60 pl-10 text-white placeholder:text-zinc-600 ${
-                  pwd && !validPwd
-                    ? "border-red-500 focus-visible:ring-red-500/20"
-                    : "border-zinc-700 focus-visible:border-emerald-500 focus-visible:ring-emerald-500/20"
-                }`}
-              />
-            </div>
-
-            {pwdFocus && pwd && !validPwd && (
-              <p
-                id="password-error"
-                className="flex items-center gap-1.5 text-xs text-red-400"
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                Password must contain 8 to 20 characters.
-              </p>
-            )}
-          </div>
-
-          {/* Confirm password */}
-          <div className="space-y-2">
-            <Label htmlFor="confirmPassword" className="text-zinc-300">
-              Confirm password
-            </Label>
-
-            <div className="relative">
-              <LockKeyhole className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
-
-              <Input
-                type="password"
-                id="confirmPassword"
-                value={matchPwd}
-                placeholder="Enter your password again"
-                autoComplete="new-password"
-                required
-                aria-invalid={
-                  matchPwd && !validMatch ? "true" : "false"
-                }
-                aria-describedby="confirm-password-error"
-                onChange={(e) => setMatchPwd(e.target.value)}
-                onFocus={() => setMatchFocus(true)}
-                onBlur={() => setMatchFocus(false)}
-                className={`h-11 bg-zinc-950/60 pl-10 text-white placeholder:text-zinc-600 ${
-                  matchPwd && !validMatch
-                    ? "border-red-500 focus-visible:ring-red-500/20"
-                    : "border-zinc-700 focus-visible:border-emerald-500 focus-visible:ring-emerald-500/20"
-                }`}
-              />
-            </div>
-
-            {matchFocus && matchPwd && !validMatch && (
-              <p
-                id="confirm-password-error"
-                className="flex items-center gap-1.5 text-xs text-red-400"
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                Passwords do not match.
-              </p>
-            )}
-          </div>
-
-          {/* Submit */}
-          <Button
-            type="submit"
-            disabled={
-              !validName ||
-              !validEmail ||
-              !validPwd ||
-              !validMatch
-            }
-            className="mt-2 h-11 w-full bg-emerald-500 font-medium text-white shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-400 hover:shadow-emerald-500/30 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400 disabled:shadow-none"
-          >
-            Create account
-          </Button>
-
-          {/* Login link */}
-          <p className="text-center text-sm text-zinc-500">
-            Already have an account?{" "}
-            <Link
-              to="/"
-              className="font-medium text-emerald-400 transition-colors hover:text-emerald-300 hover:underline"
-            >
-              Sign in
-            </Link>
-          </p>
-        </form>
-      </CardContent>
-    </Card>
-
-    <p className="absolute bottom-5 text-center text-xs text-zinc-600">
-      IoT Agriculture Monitoring System
-    </p>
-  </div>
-);
+        <footer className="border-t border-rule pt-4 text-xs text-ink-muted">
+          AgriMonitor: Hệ thống giám sát và tưới tiêu nông nghiệp IoT
+        </footer>
+      </main>
+    </div>
+  );
 }
 
 export default Register;

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.pio/
+device/Device/secrets.h
+device/Device/.secrets.h
+*.log
+.hallmark/

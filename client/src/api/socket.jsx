@@ -1,9 +1,7 @@
 import { io } from "socket.io-client";
+import { API_BASE_URL } from "@/config/constants";
 
-const SOCKET_URL =
-  "http://localhost:3000";
-
-const socket = io(SOCKET_URL, {
+const socket = io(API_BASE_URL, {
   autoConnect: false,
   withCredentials: true,
 });

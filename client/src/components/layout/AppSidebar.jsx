@@ -6,15 +6,18 @@ import SidebarFooterContent from "./SidebarFooterContent";
 
 const Layout = () => {
   return (
-    <div className="flex min-h-screen bg-gradient-to-br from-zinc-950 via-zinc-900 to-black text-zinc-100">
+    <div className="flex min-h-screen w-full bg-paper text-ink">
       <SidebarProvider>
-        <Sidebar>
+        <Sidebar className="border-r border-rule bg-paper-2">
           <SidebarHeaderContent />
           <SidebarMainMenu />
           <SidebarFooterContent />
         </Sidebar>
-        <SidebarTrigger />
-        <main className="flex-1 p-4">
+
+        <main className="relative min-w-0 flex-1 overflow-x-clip bg-paper">
+          <div className="fixed bottom-4 left-4 z-50 md:hidden">
+            <SidebarTrigger className="furrow-key size-10 text-ink hover:bg-paper-3" />
+          </div>
           <Outlet />
         </main>
       </SidebarProvider>

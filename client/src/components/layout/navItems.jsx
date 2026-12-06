@@ -1,29 +1,24 @@
-import {
-  Home,
-  Cpu,
-  Bell,
-  Settings,
-} from "lucide-react";
+import { Home, Cpu, Bell, UserCog } from "lucide-react";
 
 export const navItems = [
   {
-    title: "Dashboard",
+    title: "Bản đồ nông trại",
     url: "/dashboard",
     icon: Home,
   },
   {
-    title: "Devices",
-    url: "user/devices",
+    title: "Thiết bị IoT",
+    url: "/user/devices",
     icon: Cpu,
   },
   {
-    title: "Notifications",
-    url: "user/notifications",
+    title: "Thông báo",
+    url: "/user/notifications",
     icon: Bell,
   },
   {
-    title: "Settings",
-    url: "user/settings",
-    icon: Settings,
+    title: "Tài khoản & Cài đặt",
+    url: "/user/account",
+    icon: UserCog,
   },
 ];

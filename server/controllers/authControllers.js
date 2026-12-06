@@ -2,24 +2,54 @@ const userModel = require('../model/user.model');
 const refreshTokenModel = require('../model/refreshToken.model');
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
+const {
+  isValidEmail,
+  isValidUsername,
+  isStrongPassword,
+} = require("../middlewares/validators");
 
 exports.register = async (req, res) => {
-  const { email, name, pwd } = req.body;
-  const role = "user"; // Mặc định role là "user"
-  if (!email || !name || !pwd) {
-    return res
-      .status(400)
-      .json({ message: "Email, name and password are required." });
-  }
-
-  const duplicateCheck = await userModel.findUserByEmail(email);
-
-  if (duplicateCheck.length > 0) {
-    return res.status(409).json({ message: "Email already exists." });
-  }
   try {
+    const { email, name, pwd } = req.body;
+    const role = "user";
+
+    if (!email || !name || !pwd) {
+      return res
+        .status(400)
+        .json({ message: "Email, name and password are required." });
+    }
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Email không hợp lệ." });
+    }
+
+    if (!isValidUsername(name)) {
+      return res
+        .status(400)
+        .json({ message: "Tên người dùng phải từ 3–24 ký tự hợp lệ." });
+    }
+
+    if (!isStrongPassword(pwd)) {
+      return res.status(400).json({
+        message:
+          "Mật khẩu phải từ 8–24 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt (!@#$%).",
+      });
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const duplicateCheck = await userModel.findUserByEmail(normalizedEmail);
+
+    if (duplicateCheck.length > 0) {
+      return res.status(409).json({ message: "Email already exists." });
+    }
+
     const hashedPassword = await bcrypt.hash(pwd, 10);
-    await userModel.createUser(email, name, hashedPassword, role);
+    await userModel.createUser(
+      normalizedEmail,
+      String(name).trim(),
+      hashedPassword,
+      role
+    );
     return res.status(201).json({ message: "User registered successfully." });
   } catch (err) {
     console.error(err);
@@ -150,7 +180,6 @@ exports.refreshToken = async (req, res) => {
     }
 
     const refreshToken = cookies.token;
-    console.log('Refreshtoken start', refreshToken);
 
     // clear cookie cũ
     res.clearCookie("token", {
@@ -161,7 +190,6 @@ exports.refreshToken = async (req, res) => {
 
     // 1. check DB
     const rows = await refreshTokenModel.findValidRefreshToken(refreshToken);
-    console.log('found rows', rows.length);
 
     // ❗ REUSE DETECT
     if (rows.length === 0) {

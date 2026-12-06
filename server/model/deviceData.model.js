@@ -338,9 +338,22 @@ const findDailyHistory = async ({
   return rows;
 };
 
+const cleanupOldRealtimeData = async (retentionDays = 7) => {
+  const days = Math.max(1, Number(retentionDays) || 7);
+  const [result] = await pool.execute(
+    `
+    DELETE FROM device_data_realtime
+    WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+    `,
+    [days]
+  );
+  return result;
+};
+
 module.exports = {
   createRealtimeData,
   aggregateHourlyData,
   findHourlyHistory,
-  findDailyHistory
+  findDailyHistory,
+  cleanupOldRealtimeData,
 };

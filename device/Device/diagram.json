@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "author": "AgriMonitor",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-esp32-devkit-v1",
+      "id": "esp",
+      "top": 40,
+      "left": 20,
+      "attrs": {}
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled1",
+      "top": -110,
+      "left": 240,
+      "attrs": {
+        "i2cAddress": "0x3c"
+      }
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht1",
+      "top": 20,
+      "left": 260,
+      "attrs": {
+        "temperature": "28.5",
+        "humidity": "65"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "soil_pot",
+      "top": 180,
+      "left": -150,
+      "attrs": {
+        "value": "500"
+      }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay1",
+      "top": 180,
+      "left": 240,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "pump_led",
+      "top": 290,
+      "left": 380,
+      "attrs": {
+        "color": "cyan",
+        "label": "PUMP"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 330,
+      "left": 310,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [ "esp:TX0", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX0", "$serialMonitor:TX", "", [] ],
+
+    [ "oled1:VCC", "esp:3V3", "red", [ "v-10", "h-60" ] ],
+    [ "oled1:GND", "esp:GND.1", "black", [ "v-20", "h-50" ] ],
+    [ "oled1:SCL", "esp:D22", "yellow", [ "v10", "h-40" ] ],
+    [ "oled1:SDA", "esp:D21", "blue", [ "v20", "h-30" ] ],
+
+    [ "dht1:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht1:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "dht1:SDA", "esp:D26", "green", [ "v0" ] ],
+
+    [ "soil_pot:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "soil_pot:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "soil_pot:SIG", "esp:D35", "orange", [ "v0" ] ],
+
+    [ "relay1:VCC", "esp:VIN", "red", [ "v0" ] ],
+    [ "relay1:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "relay1:IN", "esp:D25", "purple", [ "v0" ] ],
+
+    [ "relay1:COM", "esp:3V3", "red", [ "h20", "v-80" ] ],
+    [ "relay1:NO", "r1:1", "cyan", [ "h10" ] ],
+    [ "r1:2", "pump_led:A", "cyan", [ "v0" ] ],
+    [ "pump_led:C", "esp:GND.1", "black", [ "v20", "h-200" ] ]
+  ],
+  "dependencies": {}
+}

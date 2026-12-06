@@ -1,83 +1,51 @@
-
 import { useEffect } from "react";
 import { toast } from "sonner";
 
 import socket from "@/api/socket";
+import useAuth from "@/hooks/useAuth";
 
-const useSensorSocket = ({
-  fieldId,
-  setDevices,
-  setNotifications,
-}) => {
+const useSensorSocket = ({ fieldId, setDevices, setNotifications }) => {
+  const { auth } = useAuth();
+
   useEffect(() => {
-    if (!fieldId) return;
+    if (!fieldId || !auth?.accessToken) return;
 
     const roomFieldId = Number(fieldId);
-
-    if (
-      !Number.isInteger(roomFieldId) ||
-      roomFieldId <= 0
-    ) {
+    if (!Number.isInteger(roomFieldId) || roomFieldId <= 0) {
       return;
     }
 
-    const joinFieldRoom = () => {
-      console.log(
-        `Joining Socket.IO room field:${roomFieldId}`
-      );
+    const tokenChanged = socket.auth?.token !== auth.accessToken;
+    socket.auth = { token: auth.accessToken };
+    if (socket.connected && tokenChanged) {
+      socket.disconnect().connect();
+    }
 
-      socket.emit(
-        "field:join",
-        roomFieldId
-      );
+    const joinFieldRoom = () => {
+      socket.emit("field:join", roomFieldId);
     };
 
-    const handleSensorUpdate = (
-      sensorData
-    ) => {
-      console.log(
-        "Received sensor:update:",
-        sensorData
-      );
-
-      if (
-        Number(sensorData.fieldId) !==
-        roomFieldId
-      ) {
+    const handleSensorUpdate = (sensorData) => {
+      if (Number(sensorData.fieldId) !== roomFieldId) {
         return;
       }
 
       setDevices((currentDevices) =>
         currentDevices.map((device) => {
-          if (
-            Number(device.id) !==
-            Number(sensorData.deviceId)
-          ) {
+          if (Number(device.id) !== Number(sensorData.deviceId)) {
             return device;
           }
 
           return {
             ...device,
-
             status: "online",
-
             latestData: {
               ...device.latestData,
-
-              temperature:
-                sensorData.temperature,
-
-              humidity:
-                sensorData.humidity,
-
-              heatIndexC:
-                sensorData.heatIndexC,
-
-              soilAdc:
-                sensorData.soilAdc,
-
-              created_at:
-                sensorData.created_at,
+              temperature: sensorData.temperature,
+              humidity: sensorData.humidity,
+              heatIndexC: sensorData.heatIndexC,
+              soilAdc: sensorData.soilAdc,
+              created_at: sensorData.created_at,
             },
           };
         })
@@ -85,108 +53,68 @@ const useSensorSocket = ({
     };
 
     const handleDeviceStatus = (statusData) => {
-  console.log(
-    "Received device:status:",
-    statusData
-  );
-
-  if (
-    Number(statusData.fieldId) !==
-    roomFieldId
-  ) {
-    return;
-  }
-
-  setDevices((currentDevices) =>
-    currentDevices.map((device) => {
-      if (
-        Number(device.id) !==
-        Number(statusData.deviceId)
-      ) {
-        return device;
-      }
-
-      return {
-        ...device,
-
-        status:
-          statusData.deviceStatus ||
-          device.status,
-
-        pumpStatus:
-          statusData.pumpStatus,
-
-        latestData: {
-          ...device.latestData,
-
-          pumpStatus:
-            statusData.pumpStatus,
-
-          threshold:
-            statusData.threshold,
-
-          offThreshold:
-            statusData.offThreshold,
-        },
-      };
-    })
-  );
-};
-
-    const handleNotification = (
-      notification
-    ) => {
-      console.log(
-        "Received notification:new:",
-        notification
-      );
-
-      /*
-       * Hỗ trợ cả fieldId và field_id
-       * tùy dữ liệu server trả về.
-       */
-      const notificationFieldId = Number(
-        notification.fieldId ??
-          notification.field_id
-      );
-
-      if (
-        notificationFieldId !==
-        roomFieldId
-      ) {
+      if (Number(statusData.fieldId) !== roomFieldId) {
         return;
       }
 
-      /*
-       * Cập nhật danh sách thông báo
-       * nếu component cha truyền setNotifications.
-       */
-      if (
-        typeof setNotifications ===
-        "function"
-      ) {
-        setNotifications(
-          (currentNotifications) => [
-            notification,
-            ...currentNotifications,
-          ]
-        );
+      setDevices((currentDevices) =>
+        currentDevices.map((device) => {
+          if (Number(device.id) !== Number(statusData.deviceId)) {
+            return device;
+          }
+
+          return {
+            ...device,
+            status: statusData.deviceStatus || device.status,
+            pumpStatus: statusData.pumpStatus,
+            irrigation_mode:
+              statusData.irrigationMode || device.irrigation_mode,
+            threshold:
+              statusData.threshold !== null &&
+              statusData.threshold !== undefined
+                ? statusData.threshold
+                : device.threshold,
+            latestData: {
+              ...device.latestData,
+              pumpStatus: statusData.pumpStatus,
+              irrigationMode: statusData.irrigationMode,
+              threshold: statusData.threshold,
+              offThreshold: statusData.offThreshold,
+            },
+          };
+        })
+      );
+    };
+
+    const handleNotification = (notification) => {
+      const notificationFieldId = Number(
+        notification.fieldId ?? notification.field_id
+      );
+
+      if (notificationFieldId !== roomFieldId) {
+        return;
+      }
+
+      if (typeof setNotifications === "function") {
+        setNotifications((currentNotifications) => {
+          const alreadyExists = currentNotifications.some(
+            (item) => Number(item.id) === Number(notification.id)
+          );
+          if (alreadyExists) return currentNotifications;
+          return [notification, ...currentNotifications];
+        });
       }
 
       const message =
-        notification.message ||
-        notification.title ||
-        "Có thông báo mới";
+        notification.message || notification.title || "Có thông báo mới";
 
       switch (notification.severity) {
         case "critical":
           toast.error(message);
           break;
-
         case "warning":
           toast.warning(message);
           break;
-
         default:
           toast.info(message);
           break;
@@ -194,47 +122,13 @@ const useSensorSocket = ({
     };
 
     const handleConnect = () => {
-      console.log(
-        "Socket connected:",
-        socket.id
-      );
-
       joinFieldRoom();
     };
 
-    const handleDisconnect = (
-      reason
-    ) => {
-      console.log(
-        "Socket disconnected:",
-        reason
-      );
-    };
-
-    socket.on(
-      "connect",
-      handleConnect
-    );
-
-    socket.on(
-      "disconnect",
-      handleDisconnect
-    );
-
-    socket.on(
-      "sensor:update",
-      handleSensorUpdate
-    );
-
-      socket.on(
-      "device:status",
-      handleDeviceStatus
-    );
-
-    socket.on(
-      "notification:new",
-      handleNotification
-    );
+    socket.on("connect", handleConnect);
+    socket.on("sensor:update", handleSensorUpdate);
+    socket.on("device:status", handleDeviceStatus);
+    socket.on("notification:new", handleNotification);
 
     if (!socket.connected) {
       socket.connect();
@@ -243,41 +137,13 @@ const useSensorSocket = ({
     }
 
     return () => {
-      socket.emit(
-        "field:leave",
-        roomFieldId
-      );
-
-      socket.off(
-        "sensor:update",
-        handleSensorUpdate
-      );
-
-      socket.off(
-  "device:status",
-  handleDeviceStatus
-);
-
-      socket.off(
-        "notification:new",
-        handleNotification
-      );
-
-      socket.off(
-        "connect",
-        handleConnect
-      );
-
-      socket.off(
-        "disconnect",
-        handleDisconnect
-      );
+      socket.emit("field:leave", roomFieldId);
+      socket.off("sensor:update", handleSensorUpdate);
+      socket.off("device:status", handleDeviceStatus);
+      socket.off("notification:new", handleNotification);
+      socket.off("connect", handleConnect);
     };
-  }, [
-    fieldId,
-    setDevices,
-    setNotifications,
-  ]);
+  }, [fieldId, auth?.accessToken, setDevices, setNotifications]);
 };
 
 export default useSensorSocket;

@@ -1,10 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>client</title>
+    <meta
+      name="description"
+      content="AgriMonitor: Hệ thống giám sát khu vực canh tác, cảm biến môi trường và điều khiển tưới tiêu nông nghiệp IoT."
+    />
+    <title>AgriMonitor: Giám sát và Tưới tiêu Nông nghiệp IoT</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("agrimonitor_theme");
+          var mode = saved === "dark" || saved === "light" ? saved : "light";
+          document.documentElement.dataset.mode = mode;
+          document.documentElement.classList.toggle("dark", mode === "dark");
+          document.documentElement.classList.toggle("light", mode === "light");
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

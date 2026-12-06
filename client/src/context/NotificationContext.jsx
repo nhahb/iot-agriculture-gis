@@ -8,148 +8,121 @@ import {
 } from "react";
 
 import useAxiosPrivate from "@/hooks/useAxiosPrivate";
+import useAuth from "@/hooks/useAuth";
 
-const NotificationContext =
-  createContext(null);
+const NotificationContext = createContext(null);
 
-const isNotificationUnread = (
-  notification
-) => {
-  const value =
-    notification.is_read ??
-    notification.isRead ??
-    0;
-
+const isNotificationUnread = (notification) => {
+  const value = notification.is_read ?? notification.isRead ?? 0;
   return Number(value) === 0;
 };
 
-export const NotificationProvider = ({
-  children,
-}) => {
+export const NotificationProvider = ({ children }) => {
   const axiosPrivate = useAxiosPrivate();
+  const { auth } = useAuth();
 
-  const [
-    notifications,
-    setNotifications,
-  ] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [isLoading, setIsLoading] =
-    useState(false);
+  const fetchNotifications = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const response = await axiosPrivate.get("/notification");
+      const receivedNotifications = response.data.notifications || [];
+      setNotifications(receivedNotifications);
+      return response.data;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [axiosPrivate]);
 
-  const fetchNotifications =
-    useCallback(async () => {
-      setIsLoading(true);
+  const addNotification = useCallback((notification) => {
+    if (!notification) return;
 
-      try {
-        const response =
-          await axiosPrivate.get(
-            "/notification"
-          );
+    setNotifications((currentNotifications) => {
+      const alreadyExists = currentNotifications.some(
+        (item) => Number(item.id) === Number(notification.id)
+      );
 
-        const receivedNotifications =
-          response.data.notifications || [];
-
-        setNotifications(
-          receivedNotifications
-        );
-
-        return response.data;
-      } finally {
-        setIsLoading(false);
+      if (alreadyExists) {
+        return currentNotifications;
       }
-    }, [axiosPrivate]);
 
-  const addNotification =
-    useCallback((notification) => {
-      if (!notification) return;
+      return [notification, ...currentNotifications];
+    });
+  }, []);
 
-      setNotifications(
-        (currentNotifications) => {
-          const alreadyExists =
-            currentNotifications.some(
-              (item) =>
-                Number(item.id) ===
-                Number(notification.id)
-            );
+  const markAsRead = useCallback(
+    async (notificationId) => {
+      await axiosPrivate.patch(`/notification/${notificationId}/read`);
 
-          if (alreadyExists) {
-            return currentNotifications;
+      setNotifications((currentNotifications) =>
+        currentNotifications.map((notification) => {
+          if (Number(notification.id) !== Number(notificationId)) {
+            return notification;
           }
 
-          return [
-            notification,
-            ...currentNotifications,
-          ];
-        }
+          return {
+            ...notification,
+            is_read: 1,
+            isRead: 1,
+          };
+        })
       );
-    }, []);
+    },
+    [axiosPrivate]
+  );
 
-  const markAsRead =
-    useCallback(
-      async (notificationId) => {
-        await axiosPrivate.patch(
-          `/notification/${notificationId}/read`
-        );
+  const markAllAsRead = useCallback(async () => {
+    await axiosPrivate.patch("/notification/read-all");
 
-        setNotifications(
-          (currentNotifications) =>
-            currentNotifications.map(
-              (notification) => {
-                if (
-                  Number(notification.id) !==
-                  Number(notificationId)
-                ) {
-                  return notification;
-                }
+    setNotifications((currentNotifications) =>
+      currentNotifications.map((notification) => ({
+        ...notification,
+        is_read: 1,
+        isRead: 1,
+      }))
+    );
+  }, [axiosPrivate]);
 
-                return {
-                  ...notification,
-                  is_read: 1,
-                  isRead: 1,
-                };
-              }
-            )
-        );
-      },
-      [axiosPrivate]
+  const deleteNotification = useCallback(
+    async (notificationId) => {
+      await axiosPrivate.delete(`/notification/${notificationId}`);
+
+      setNotifications((currentNotifications) =>
+        currentNotifications.filter(
+          (notification) => Number(notification.id) !== Number(notificationId)
+        )
+      );
+    },
+    [axiosPrivate]
+  );
+
+  const deleteReadNotifications = useCallback(async () => {
+    const response = await axiosPrivate.delete("/notification/read");
+
+    setNotifications((currentNotifications) =>
+      currentNotifications.filter(isNotificationUnread)
     );
 
-  const markAllAsRead =
-    useCallback(async () => {
-      await axiosPrivate.patch(
-        "/notification/read-all"
-      );
-
-      setNotifications(
-        (currentNotifications) =>
-          currentNotifications.map(
-            (notification) => ({
-              ...notification,
-              is_read: 1,
-              isRead: 1,
-            })
-          )
-      );
-    }, [axiosPrivate]);
+    return response.data;
+  }, [axiosPrivate]);
 
   const unreadCount = useMemo(
-    () =>
-      notifications.filter(
-        isNotificationUnread
-      ).length,
+    () => notifications.filter(isNotificationUnread).length,
     [notifications]
   );
 
   useEffect(() => {
-    fetchNotifications().catch(
-      (error) => {
-        console.error(
-          "Không thể tải thông báo:",
-          error
-        );
-      }
-    );
-  }, [fetchNotifications]);
+    if (!auth?.accessToken) {
+      setNotifications([]);
+      return;
+    }
+
+    fetchNotifications().catch((error) => {
+      console.error("Không thể tải thông báo:", error);
+    });
+  }, [auth?.accessToken, fetchNotifications]);
 
   const value = useMemo(
     () => ({
@@ -161,6 +134,8 @@ export const NotificationProvider = ({
       addNotification,
       markAsRead,
       markAllAsRead,
+      deleteNotification,
+      deleteReadNotifications,
     }),
     [
       notifications,
@@ -170,22 +145,20 @@ export const NotificationProvider = ({
       addNotification,
       markAsRead,
       markAllAsRead,
+      deleteNotification,
+      deleteReadNotifications,
     ]
   );
 
   return (
-    <NotificationContext.Provider
-      value={value}
-    >
+    <NotificationContext.Provider value={value}>
       {children}
     </NotificationContext.Provider>
   );
 };
 
 export const useNotificationContext = () => {
-  const context = useContext(
-    NotificationContext
-  );
+  const context = useContext(NotificationContext);
 
   if (!context) {
     throw new Error(
