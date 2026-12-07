@@ -205,7 +205,7 @@ exports.batchControlField = async (req, res) => {
         if (action === "pump_on" || action === "pump_off") {
           const pumpState = action === "pump_on" ? "on" : "off";
           if (device.irrigation_mode !== "manual") {
-            await deviceModel.updateDeviceIrrigationMode(device.id, "manual");
+            await deviceModel.updateDeviceMode(device.id, "manual");
             await publishModeCommand(device.device_code, "manual");
           }
           await publishPumpCommand(device.device_code, pumpState);
@@ -241,7 +241,7 @@ exports.batchControlField = async (req, res) => {
           }
         } else if (action === "mode_auto" || action === "mode_manual") {
           const nextMode = action === "mode_auto" ? "auto" : "manual";
-          await deviceModel.updateDeviceIrrigationMode(device.id, nextMode);
+          await deviceModel.updateDeviceMode(device.id, nextMode);
           await publishModeCommand(device.device_code, nextMode);
         } else if (action === "set_threshold") {
           await deviceModel.updateDeviceThreshold(device.id, parsedThreshold);

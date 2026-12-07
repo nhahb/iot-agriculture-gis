@@ -175,6 +175,16 @@ const publishThresholdCommand = (deviceCode, threshold) => {
   });
 };
 
+const publishScheduleSyncCommand = (deviceCode, compactSchedules) => {
+  if (!Array.isArray(compactSchedules)) {
+    return Promise.reject(new Error("Danh sách lịch đồng bộ không hợp lệ"));
+  }
+
+  return publishDeviceCommand(deviceCode, {
+    sync_schedules: compactSchedules,
+  });
+};
+
 module.exports = {
   MAX_SOIL_THRESHOLD,
   connectMqtt,
@@ -183,4 +193,5 @@ module.exports = {
   publishPumpCommand,
   publishModeCommand,
   publishThresholdCommand,
+  publishScheduleSyncCommand,
 };

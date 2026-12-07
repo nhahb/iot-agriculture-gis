@@ -11,6 +11,7 @@
 #include "state.h"
 #include "oled_display.h"
 #include "pump_controller.h"
+#include "schedule_manager.h"
 #include "sensor_manager.h"
 #include "mqtt_manager.h"
 
@@ -24,8 +25,9 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 void setup() {
     Serial.begin(115200);
 
-    // Khôi phục threshold và mode từ bộ nhớ NVS
+    // Khôi phục threshold, mode và lịch tưới cục bộ từ bộ nhớ NVS
     loadSettingsFromNVS();
+    loadSchedulesFromNVS();
 
     // Khởi tạo màn hình OLED
     initOLED();
@@ -36,7 +38,7 @@ void setup() {
 
     client.setServer(mqtt_server, mqtt_port);
     client.setCallback(callback);
-    client.setBufferSize(512);
+    client.setBufferSize(1024);
 
     // Khởi tạo cảm biến & relay
     dht.begin();
@@ -61,6 +63,7 @@ void setup() {
 void loop() {
     handleWiFi();
     handleMQTT();
+    handleLocalSchedules();
     handleSensor();
     handlePublish();
     handleOLED();

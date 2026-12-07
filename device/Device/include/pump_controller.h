@@ -52,7 +52,7 @@ inline void publishEvent(
     }
 }
 
-inline void publishStatus() {
+inline void publishStatus(bool isBoot = false) {
     if (!client.connected()) {
         return;
     }
@@ -63,8 +63,13 @@ inline void publishStatus() {
     doc["mode"] = controlMode == MODE_AUTO ? "auto" : "manual";
     doc["threshold"] = soilPumpThreshold;
     doc["off_threshold"] = soilPumpThreshold + SOIL_HYSTERESIS;
+    doc["schedule_count"] = localScheduleCount;
+    doc["time_synced"] = ntpTimeSynced;
+    if (isBoot) {
+        doc["boot"] = true;
+    }
 
-    char buffer[256];
+    char buffer[320];
     size_t jsonSize = serializeJson(doc, buffer, sizeof(buffer));
 
     if (jsonSize == 0) {
@@ -115,6 +120,10 @@ inline void setPumpState(bool turnOn, const char* source = "automatic") {
 }
 
 inline void handleAutomaticPump() {
+    if (scheduleActive) {
+        return;
+    }
+
     const float pumpOffThreshold = soilPumpThreshold + SOIL_HYSTERESIS;
 
     char moistureValue[16];

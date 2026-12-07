@@ -8,6 +8,7 @@
 #include "config.h"
 #include "state.h"
 #include "pump_controller.h"
+#include "schedule_manager.h"
 #include "oled_display.h"
 #include "../secrets.h"
 
@@ -15,6 +16,7 @@ extern PubSubClient client;
 
 inline void handleWiFi() {
     if (WiFi.status() == WL_CONNECTED) {
+        ensureNTPConfigured();
         return;
     }
 
@@ -124,11 +126,19 @@ inline void callback(char* topic, byte* payload, unsigned int length) {
             strcmp(pumpCommand, "off") == 0 ||
             strcmp(pumpCommand, "OFF") == 0
         ) {
+            scheduleActive = false;
             setPumpState(false, "manual");
             commandHandled = true;
             statusNeedsPublish = true;
         } else {
             Serial.println("Invalid pump command. Use on or off");
+        }
+    }
+
+    if (!doc["sync_schedules"].isNull()) {
+        if (applySyncedSchedules(doc["sync_schedules"])) {
+            commandHandled = true;
+            statusNeedsPublish = true;
         }
     }
 
@@ -181,7 +191,8 @@ inline void handleMQTT() {
                 Serial.println("Subscribe command failed");
             }
 
-            publishStatus();
+            publishStatus(!bootStatusSent);
+            bootStatusSent = true;
         } else {
             Serial.print("MQTT connection failed, state: ");
             Serial.println(client.state());

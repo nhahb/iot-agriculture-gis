@@ -2,6 +2,7 @@ const cron = require("node-cron");
 const {
   publishPumpCommand,
   publishModeCommand,
+  publishScheduleSyncCommand,
 } = require("../mqtt/mqttClient");
 const deviceModel = require("../model/device.model");
 const { recordPumpEvent } = require("../model/pumpLog.model");
@@ -143,18 +144,100 @@ const scheduleAutoOff = ({
   };
 };
 
-const getCurrentTimeAndDay = () => {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  // JS getDay(): 0=Sun..6=Sat -> ISO: 1=Mon..7=Sun
-  const jsDay = now.getDay();
-  const isoDay = jsDay === 0 ? 7 : jsDay;
+const DEFAULT_TIMEZONE = process.env.APP_TIMEZONE || "Asia/Ho_Chi_Minh";
+const MAX_DEVICE_SCHEDULES = 12;
+
+const WEEKDAY_TO_ISO = {
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+  Sun: 7,
+};
+
+const getCurrentTimeAndDay = (
+  date = new Date(),
+  timeZone = DEFAULT_TIMEZONE
+) => {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    weekday: "short",
+    hour12: false,
+  });
+
+  const parts = formatter.formatToParts(date);
+  const hourPart = parts.find((p) => p.type === "hour")?.value || "00";
+  const minutePart = parts.find((p) => p.type === "minute")?.value || "00";
+  const weekdayPart = parts.find((p) => p.type === "weekday")?.value || "Mon";
+
+  // Chuẩn hóa "24" thành "00" (một số runtime trả "24" lúc nửa đêm)
+  const hh = hourPart === "24" ? "00" : hourPart.padStart(2, "0");
+  const mm = minutePart.padStart(2, "0");
+  const isoDay = WEEKDAY_TO_ISO[weekdayPart] || 1;
+
   return {
     hhmm: `${hh}:${mm}`,
     isoDay,
-    now,
+    now: date,
+    timeZone,
   };
+};
+
+const encodeDaysBitmask = (daysOfWeek) => {
+  const arr = Array.isArray(daysOfWeek)
+    ? daysOfWeek
+    : String(daysOfWeek || "")
+        .split(",")
+        .map((d) => Number(d.trim()));
+
+  let mask = 0;
+  for (const day of arr) {
+    if (Number.isInteger(day) && day >= 1 && day <= 7) {
+      mask |= 1 << (day - 1);
+    }
+  }
+  return mask;
+};
+
+const buildCompactSchedulesPayload = (schedules) => {
+  return (schedules || [])
+    .filter((s) => s.isEnabled)
+    .slice(0, MAX_DEVICE_SCHEDULES)
+    .map((s) => {
+      const [hStr, mStr] = String(s.startTime || "00:00").split(":");
+      return {
+        id: Number(s.id),
+        h: Number(hStr) || 0,
+        m: Number(mStr) || 0,
+        d: Number(s.durationMinutes) || 1,
+        days: encodeDaysBitmask(s.daysOfWeek),
+      };
+    });
+};
+
+const syncDeviceSchedulesToMqtt = async (deviceId, deviceCode) => {
+  if (!deviceId || !deviceCode) {
+    return { synced: false, count: 0 };
+  }
+
+  try {
+    const schedules = await scheduleModel.findSchedulesByDeviceId(deviceId);
+    const compact = buildCompactSchedulesPayload(schedules);
+    await publishScheduleSyncCommand(deviceCode, compact);
+    console.log(
+      `[Schedule Sync] Sent ${compact.length} active schedule(s) to ${deviceCode}`
+    );
+    return { synced: true, count: compact.length };
+  } catch (error) {
+    console.warn(
+      `[Schedule Sync] Skipped for ${deviceCode}: ${error.message}`
+    );
+    return { synced: false, count: 0, reason: error.message };
+  }
 };
 
 const startIrrigationScheduleJob = (io) => {
@@ -241,10 +324,18 @@ const startIrrigationScheduleJob = (io) => {
     }
   });
 
-  console.log("Irrigation schedule cron job started (runs every minute)");
+  console.log(
+    `Irrigation schedule cron job started (runs every minute, timezone: ${DEFAULT_TIMEZONE})`
+  );
 };
 
 module.exports = {
+  DEFAULT_TIMEZONE,
+  MAX_DEVICE_SCHEDULES,
+  getCurrentTimeAndDay,
+  encodeDaysBitmask,
+  buildCompactSchedulesPayload,
+  syncDeviceSchedulesToMqtt,
   getActiveTimer,
   scheduleAutoOff,
   cancelAutoOff,

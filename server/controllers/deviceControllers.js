@@ -8,6 +8,7 @@ const {
   getActiveTimer,
   scheduleAutoOff,
   cancelAutoOff,
+  syncDeviceSchedulesToMqtt,
 } = require("../services/irrigationControl.service");
 const {
   MAX_SOIL_THRESHOLD,
@@ -658,9 +659,17 @@ exports.createSchedule = async (req, res) => {
       isEnabled: isEnabled !== undefined ? Boolean(isEnabled) : true,
     });
 
+    const syncResult = await syncDeviceSchedulesToMqtt(
+      device.id,
+      device.device_code
+    );
+
     return res.status(201).json({
-      message: "Đã tạo lịch tưới mới",
+      message: syncResult.synced
+        ? "Đã tạo lịch tưới và đồng bộ xuống thiết bị"
+        : "Đã tạo lịch tưới (sẽ tự đồng bộ khi thiết bị online)",
       schedule,
+      syncedToDevice: syncResult.synced,
     });
   } catch (error) {
     console.error("Create schedule error:", error);
@@ -742,9 +751,17 @@ exports.updateSchedule = async (req, res) => {
     }
 
     const updated = await scheduleModel.updateSchedule(scheduleId, updates);
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+    const syncResult = device
+      ? await syncDeviceSchedulesToMqtt(device.id, device.device_code)
+      : { synced: false };
+
     return res.status(200).json({
-      message: "Đã cập nhật lịch tưới",
+      message: syncResult.synced
+        ? "Đã cập nhật lịch tưới và đồng bộ xuống thiết bị"
+        : "Đã cập nhật lịch tưới",
       schedule: updated,
+      syncedToDevice: syncResult.synced,
     });
   } catch (error) {
     console.error("Update schedule error:", error);
@@ -775,9 +792,17 @@ exports.deleteSchedule = async (req, res) => {
     }
 
     await scheduleModel.deleteSchedule(scheduleId);
+    const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
+    const syncResult = device
+      ? await syncDeviceSchedulesToMqtt(device.id, device.device_code)
+      : { synced: false };
+
     return res.status(200).json({
-      message: "Đã xóa lịch tưới",
+      message: syncResult.synced
+        ? "Đã xóa lịch tưới và đồng bộ xuống thiết bị"
+        : "Đã xóa lịch tưới",
       scheduleId,
+      syncedToDevice: syncResult.synced,
     });
   } catch (error) {
     console.error("Delete schedule error:", error);
@@ -862,6 +887,7 @@ exports.batchCreateSchedules = async (req, res) => {
         isEnabled: Boolean(isEnabled),
       });
       if (schedule) {
+        await syncDeviceSchedulesToMqtt(device.id, device.device_code);
         created.push({
           ...schedule,
           deviceName: device.name || device.device_code,

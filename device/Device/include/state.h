@@ -33,6 +33,29 @@ int dhtErrorCount = 0;
 bool dhtErrorEventActive = false;
 bool oledReady = false;
 
+// ================== LOCAL SCHEDULE & NTP STATE (LCU-STYLE) ==================
+#define MAX_LOCAL_SCHEDULES 12
+
+struct LocalSchedule {
+    uint16_t id;
+    uint8_t hour;
+    uint8_t minute;
+    uint16_t durationMin;
+    uint8_t daysMask; // bit 0 = Mon (1) ... bit 6 = Sun (7)
+};
+
+LocalSchedule localSchedules[MAX_LOCAL_SCHEDULES];
+uint8_t localScheduleCount = 0;
+
+bool scheduleActive = false;
+unsigned long scheduleEndMs = 0;
+int32_t lastScheduleMinuteKey = -1;
+unsigned long lastScheduleCheckMs = 0;
+
+bool ntpConfigured = false;
+bool ntpTimeSynced = false;
+bool bootStatusSent = false;
+
 // ================== NVS PERSISTENCE ==================
 Preferences preferences;
 const char* NVS_NAMESPACE = "irrigation";

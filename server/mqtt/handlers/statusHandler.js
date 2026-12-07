@@ -72,7 +72,7 @@ const handleStatusMessage = async ({ io, topic, messageBuffer }) => {
       resolvedAt: null,
     });
   } else {
-    await saveNotificationIfChanged({
+    const connNotif = await saveNotificationIfChanged({
       io,
       device,
       type: "device_connection",
@@ -83,6 +83,14 @@ const handleStatusMessage = async ({ io, topic, messageBuffer }) => {
       status: "resolved",
       resolvedAt: new Date(),
     });
+
+    // Tự động đồng bộ bảng lịch tưới xuống ESP32 mỗi khi thiết bị vừa online lại hoặc khởi động lại
+    if (connNotif || payload.boot === true) {
+      const {
+        syncDeviceSchedulesToMqtt,
+      } = require("../../services/irrigationControl.service");
+      syncDeviceSchedulesToMqtt(device.id, device.device_code).catch(() => {});
+    }
   }
 
   if (["on", "off"].includes(pumpStatus)) {
