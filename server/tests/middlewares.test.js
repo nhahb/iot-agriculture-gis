@@ -6,6 +6,7 @@ const {
   verifyRole,
   securityHeaders,
   createRateLimiter,
+  createUserRateLimiter,
 } = require("../middlewares/middlewares");
 
 const createMockRes = () => {
@@ -123,5 +124,52 @@ describe("Auth, RBAC, Security & Rate-Limit Middlewares", () => {
     assert.equal(thirdAllowed, false);
     assert.equal(blockedRes.statusCode, 429);
     assert.ok(blockedRes.headers["Retry-After"]);
+  });
+
+  it("createUserRateLimiter isolates limits per userId and grants admin multiplier", () => {
+    const limiter = createUserRateLimiter({
+      scope: "test-pump",
+      windowMs: 60_000,
+      max: 2,
+      adminMultiplier: 2,
+    });
+
+    const user1Req = { id: 101, role: "user", ip: "1.1.1.1" };
+    const user2Req = { id: 202, role: "user", ip: "1.1.1.1" }; // cùng IP nhưng khác userId
+    const adminReq = { id: 999, role: "admin", ip: "1.1.1.1" };
+
+    // User 1 dùng hết 2 lượt
+    for (let i = 0; i < 2; i++) {
+      let ok = false;
+      limiter(user1Req, createMockRes(), () => {
+        ok = true;
+      });
+      assert.equal(ok, true);
+    }
+
+    // Lượt thứ 3 của User 1 bị chặn 429
+    const u1Blocked = createMockRes();
+    let u1Third = false;
+    limiter(user1Req, u1Blocked, () => {
+      u1Third = true;
+    });
+    assert.equal(u1Third, false);
+    assert.equal(u1Blocked.statusCode, 429);
+
+    // User 2 (dù cùng IP) vẫn đi qua bình thường
+    let u2Allowed = false;
+    limiter(user2Req, createMockRes(), () => {
+      u2Allowed = true;
+    });
+    assert.equal(u2Allowed, true);
+
+    // Admin được gấp đôi (4 lượt)
+    let adminAllowedCount = 0;
+    for (let i = 0; i < 4; i++) {
+      limiter(adminReq, createMockRes(), () => {
+        adminAllowedCount += 1;
+      });
+    }
+    assert.equal(adminAllowedCount, 4);
   });
 });

@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  KeyRound,
   LoaderCircle,
   LockKeyhole,
   Mail,
@@ -28,7 +29,9 @@ function Register() {
     name: "",
     pwd: "",
     matchPwd: "",
+    inviteCode: "",
   });
+  const [inviteCodeRequired, setInviteCodeRequired] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
   const [errors, setErrors] = useState({});
   const [errMsg, setErrMsg] = useState("");
@@ -36,6 +39,22 @@ function Register() {
 
   useEffect(() => {
     emailRef.current?.focus();
+
+    let isMounted = true;
+    axios
+      .get("/register-config")
+      .then((res) => {
+        if (isMounted && typeof res.data?.inviteCodeRequired === "boolean") {
+          setInviteCodeRequired(res.data.inviteCodeRequired);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua nếu server chưa kịp thức dậy
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleChange = (field, value) => {
@@ -53,8 +72,14 @@ function Register() {
     if (isSubmitting) return;
 
     const validation = validateWithSchema(registerSchema, formData);
-    if (!validation.success) {
-      setErrors(validation.errors);
+    const nextErrors = validation.success ? {} : { ...validation.errors };
+
+    if (inviteCodeRequired && !formData.inviteCode.trim()) {
+      nextErrors.inviteCode = "Vui lòng nhập mã mời đăng ký";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       return;
     }
 
@@ -69,6 +94,7 @@ function Register() {
           email: validation.data.email,
           name: validation.data.name,
           pwd: validation.data.pwd,
+          inviteCode: formData.inviteCode.trim() || undefined,
         }),
         {
           headers: { "Content-Type": "application/json" },
@@ -84,6 +110,17 @@ function Register() {
         msg = "Không thể kết nối tới máy chủ";
       } else if (err.response?.status === 409) {
         msg = "Email này đã được sử dụng";
+      } else if (err.response?.status === 403) {
+        setInviteCodeRequired(true);
+        msg =
+          err.response?.data?.message ||
+          "Mã mời đăng ký không hợp lệ hoặc đã hết hạn";
+      } else if (err.response?.status === 429) {
+        msg =
+          err.response?.data?.message ||
+          "Bạn thử đăng ký quá nhiều lần, vui lòng chờ ít phút";
+      } else if (err.response?.data?.message) {
+        msg = err.response.data.message;
       }
       setErrMsg(msg);
       toast.error(msg);
@@ -305,6 +342,42 @@ function Register() {
                 </p>
               )}
             </div>
+
+            {/* Invite Code (shown when REGISTER_INVITE_CODE is enabled on server) */}
+            {inviteCodeRequired && (
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="inviteCode"
+                  className="text-xs font-medium text-ink-2"
+                >
+                  Mã mời đăng ký
+                </Label>
+
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                  <Input
+                    type="text"
+                    id="inviteCode"
+                    value={formData.inviteCode}
+                    placeholder="Nhập mã mời do quản trị viên cấp"
+                    autoComplete="off"
+                    onChange={(e) => handleChange("inviteCode", e.target.value)}
+                    className={`h-11 rounded-pill bg-paper pl-10 text-sm text-ink placeholder:text-ink-muted ${
+                      errors.inviteCode
+                        ? "border-error"
+                        : "border-rule-strong focus-visible:border-ink"
+                    }`}
+                  />
+                </div>
+
+                {errors.inviteCode && (
+                  <p className="flex items-center gap-1 text-xs text-error">
+                    <AlertCircle className="size-3.5 shrink-0" />
+                    {errors.inviteCode}
+                  </p>
+                )}
+              </div>
+            )}
 
             <Button
               type="submit"

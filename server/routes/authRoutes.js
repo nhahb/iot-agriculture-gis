@@ -15,6 +15,7 @@ const refreshLimiter = createRateLimiter({
   message: "Quá nhiều yêu cầu làm mới phiên đăng nhập",
 });
 
+router.get("/register-config", authControllers.registerConfig);
 router.post("/login", authLimiter, authControllers.login);
 router.post("/logout", authControllers.logout);
 router.post("/register", authLimiter, authControllers.register);

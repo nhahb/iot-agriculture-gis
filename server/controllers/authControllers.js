@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const userModel = require('../model/user.model');
 const refreshTokenModel = require('../model/refreshToken.model');
 const bcrypt = require("bcrypt");
@@ -8,10 +9,45 @@ const {
   isStrongPassword,
 } = require("../middlewares/validators");
 
+const getAllowedInviteCodes = () => {
+  const raw = process.env.REGISTER_INVITE_CODE || "";
+  return raw
+    .split(",")
+    .map((code) => code.trim())
+    .filter(Boolean);
+};
+
+const isValidInviteCode = (candidate) => {
+  const allowed = getAllowedInviteCodes();
+  if (allowed.length === 0) return true;
+
+  const trimmed = typeof candidate === "string" ? candidate.trim() : "";
+  if (!trimmed) return false;
+
+  const candidateBuf = Buffer.from(trimmed, "utf8");
+  return allowed.some((code) => {
+    const codeBuf = Buffer.from(code, "utf8");
+    if (candidateBuf.length !== codeBuf.length) return false;
+    return crypto.timingSafeEqual(candidateBuf, codeBuf);
+  });
+};
+
+exports.registerConfig = (req, res) => {
+  return res.json({
+    inviteCodeRequired: getAllowedInviteCodes().length > 0,
+  });
+};
+
 exports.register = async (req, res) => {
   try {
-    const { email, name, pwd } = req.body;
+    const { email, name, pwd, inviteCode } = req.body || {};
     const role = "user";
+
+    if (getAllowedInviteCodes().length > 0 && !isValidInviteCode(inviteCode)) {
+      return res.status(403).json({
+        message: "Mã mời đăng ký không hợp lệ hoặc đã hết hạn.",
+      });
+    }
 
     if (!email || !name || !pwd) {
       return res
