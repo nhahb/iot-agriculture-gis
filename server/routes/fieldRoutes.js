@@ -1,8 +1,18 @@
 const express = require("express");
 const router = express.Router();
 const fieldControllers = require("../controllers/fieldControllers");
-const { verifyJWT, writeApiLimiter } = require("../middlewares/middlewares");
+const {
+  verifyJWT,
+  writeApiLimiter,
+  mqttControlLimiter,
+} = require("../middlewares/middlewares");
 
+router.post(
+  "/:id/batch-control",
+  verifyJWT,
+  mqttControlLimiter,
+  fieldControllers.batchControlField
+);
 router.put("/:id", verifyJWT, writeApiLimiter, fieldControllers.updateField);
 router.delete("/:id", verifyJWT, writeApiLimiter, fieldControllers.deleteField);
 router.get("/", verifyJWT, fieldControllers.fields);

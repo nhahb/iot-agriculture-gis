@@ -94,6 +94,7 @@ const Device = () => {
 
   const [devices, setDevices] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [viewTab, setViewTab] = useState("list");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -442,8 +443,52 @@ const Device = () => {
     }
   };
 
+  const deviceOverview = useMemo(() => {
+    const counts = {
+      total: devices.length,
+      online: 0,
+      offline: 0,
+      alert: 0,
+      auto: 0,
+    };
+    const fieldMap = new Map();
+
+    for (const d of devices) {
+      const st = normalizeStatus(d.status);
+      if (st === "online") counts.online += 1;
+      else if (st === "warning" || st === "critical") counts.alert += 1;
+      else counts.offline += 1;
+
+      if ((d.irrigation_mode || "manual") === "auto") counts.auto += 1;
+
+      const fKey = d.field_id ?? "unassigned";
+      if (!fieldMap.has(fKey)) {
+        fieldMap.set(fKey, {
+          fieldId: fKey,
+          fieldName: d.field_name || "Chưa gán khu vực",
+          total: 0,
+          online: 0,
+          offline: 0,
+          alert: 0,
+          auto: 0,
+        });
+      }
+      const entry = fieldMap.get(fKey);
+      entry.total += 1;
+      if (st === "online") entry.online += 1;
+      else if (st === "warning" || st === "critical") entry.alert += 1;
+      else entry.offline += 1;
+      if ((d.irrigation_mode || "manual") === "auto") entry.auto += 1;
+    }
+
+    return {
+      counts,
+      byField: Array.from(fieldMap.values()),
+    };
+  }, [devices]);
+
   return (
-    <main className="min-h-screen bg-paper p-4 text-ink md:p-6">
+    <main className="min-h-screen bg-paper p-4 pb-20 text-ink md:p-6 md:pb-6">
       <div className="mx-auto max-w-7xl space-y-6">
         {/* HEADER */}
         <header className="flex flex-col justify-between gap-4 border-b border-ink pb-5 sm:flex-row sm:items-end">
@@ -454,7 +499,7 @@ const Device = () => {
 
             <div>
               <h1 className="font-display text-2xl font-semibold text-ink">
-                Danh sách thiết bị
+                Thiết bị IoT
               </h1>
 
               <p className="mt-1 text-sm text-ink-muted">
@@ -464,40 +509,72 @@ const Device = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên, mã thiết bị, khu vực…"
-                className="h-9 rounded-pill border-rule-strong bg-paper-2 pl-9 text-sm text-ink placeholder:text-ink-muted"
-              />
-            </div>
+            {viewTab === "list" && (
+              <>
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Tìm tên, mã thiết bị, khu vực…"
+                    className="h-9 rounded-pill border-rule-strong bg-paper-2 pl-9 text-sm text-ink placeholder:text-ink-muted"
+                  />
+                </div>
 
-            <div className="flex items-center gap-1.5">
-              {["all", "online", "offline"].map((filterKey) => (
-                <Button
-                  key={filterKey}
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === filterKey ? "default" : "outline"}
-                  onClick={() => setStatusFilter(filterKey)}
-                  className={
-                    statusFilter === filterKey
-                      ? "furrow-key-primary h-9 px-3 text-xs font-medium"
-                      : "furrow-key h-9 px-3 text-xs font-medium hover:bg-paper-3"
-                  }
-                >
-                  {filterKey === "all"
-                    ? "Tất cả"
-                    : filterKey === "online"
-                      ? "Online"
-                      : "Offline"}
-                </Button>
-              ))}
-            </div>
+                <div className="flex items-center gap-1.5">
+                  {["all", "online", "offline"].map((filterKey) => (
+                    <Button
+                      key={filterKey}
+                      type="button"
+                      size="sm"
+                      variant={statusFilter === filterKey ? "default" : "outline"}
+                      onClick={() => setStatusFilter(filterKey)}
+                      className={
+                        statusFilter === filterKey
+                          ? "furrow-key-primary h-9 px-3 text-xs font-medium"
+                          : "furrow-key h-9 px-3 text-xs font-medium hover:bg-paper-3"
+                      }
+                    >
+                      {filterKey === "all"
+                        ? "Tất cả"
+                        : filterKey === "online"
+                          ? "Online"
+                          : "Offline"}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </header>
+
+        {/* VIEW TABS */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-rule pb-3">
+          <button
+            type="button"
+            onClick={() => setViewTab("list")}
+            className={`inline-flex items-center gap-2 rounded-pill px-4 py-1.5 text-sm font-medium transition-colors ${
+              viewTab === "list"
+                ? "bg-ink text-paper-2"
+                : "border border-rule bg-paper-2 text-ink-2 hover:bg-paper-3"
+            }`}
+          >
+            <Cpu className="size-4" />
+            Danh sách thiết bị ({devices.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab("stats")}
+            className={`inline-flex items-center gap-2 rounded-pill px-4 py-1.5 text-sm font-medium transition-colors ${
+              viewTab === "stats"
+                ? "bg-ink text-paper-2"
+                : "border border-rule bg-paper-2 text-ink-2 hover:bg-paper-3"
+            }`}
+          >
+            <Sprout className="size-4" />
+            Thống kê theo khu vực
+          </button>
+        </div>
 
         {/* LOADING */}
         {isLoading ? (
@@ -505,6 +582,83 @@ const Device = () => {
             <div className="flex items-center gap-2 text-sm text-ink-muted">
               <LoaderCircle className="size-4 motion-safe:animate-spin" />
               Đang tải thiết bị…
+            </div>
+          </div>
+        ) : viewTab === "stats" ? (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="rounded-xl border border-rule bg-paper-2 p-4">
+                <p className="text-xs text-ink-muted">Tổng thiết bị</p>
+                <p className="num mt-1.5 font-display text-2xl font-semibold text-ink">
+                  {deviceOverview.counts.total}
+                </p>
+              </div>
+              <div className="rounded-xl border border-rule bg-paper-2 p-4">
+                <p className="text-xs text-ink-muted">Đang trực tuyến (Online)</p>
+                <p className="num mt-1.5 font-display text-2xl font-semibold text-green">
+                  {deviceOverview.counts.online}
+                </p>
+              </div>
+              <div className="rounded-xl border border-rule bg-paper-2 p-4">
+                <p className="text-xs text-ink-muted">Cảnh báo / Lỗi</p>
+                <p className="num mt-1.5 font-display text-2xl font-semibold text-warn">
+                  {deviceOverview.counts.alert}
+                </p>
+              </div>
+              <div className="rounded-xl border border-rule bg-paper-2 p-4">
+                <p className="text-xs text-ink-muted">Chế độ tự động</p>
+                <p className="num mt-1.5 font-display text-2xl font-semibold text-ink">
+                  {deviceOverview.counts.auto} / {deviceOverview.counts.total}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-rule bg-paper-2">
+              <div className="border-b border-rule px-4 py-3">
+                <h2 className="font-display text-base font-semibold text-ink">
+                  Phân bổ thiết bị theo khu vực canh tác
+                </h2>
+              </div>
+              {deviceOverview.byField.length === 0 ? (
+                <p className="py-10 text-center text-sm text-ink-muted">
+                  Chưa có dữ liệu thiết bị.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-rule bg-paper-3/60 text-xs text-ink-muted">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Khu vực</th>
+                        <th className="px-4 py-2.5 font-medium">Tổng</th>
+                        <th className="px-4 py-2.5 font-medium">Online</th>
+                        <th className="px-4 py-2.5 font-medium">Cảnh báo</th>
+                        <th className="px-4 py-2.5 font-medium">Offline</th>
+                        <th className="px-4 py-2.5 font-medium">Tự động</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-rule">
+                      {deviceOverview.byField.map((row) => (
+                        <tr key={row.fieldId} className="hover:bg-paper-3/40">
+                          <td className="px-4 py-2.5 font-medium text-ink">
+                            {row.fieldName}
+                          </td>
+                          <td className="num px-4 py-2.5">{row.total}</td>
+                          <td className="num px-4 py-2.5 text-green">
+                            {row.online}
+                          </td>
+                          <td className="num px-4 py-2.5 text-warn">
+                            {row.alert}
+                          </td>
+                          <td className="num px-4 py-2.5 text-ink-muted">
+                            {row.offline}
+                          </td>
+                          <td className="num px-4 py-2.5">{row.auto}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         ) : filteredDevices.length === 0 ? (

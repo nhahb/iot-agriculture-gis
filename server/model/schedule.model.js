@@ -167,9 +167,41 @@ const markScheduleRun = async (scheduleId) => {
   );
 };
 
+const findAllSchedulesByUserId = async (userId) => {
+  const [rows] = await pool.execute(
+    `
+    SELECT
+      s.*,
+      d.name AS device_name,
+      d.device_code,
+      d.field_id,
+      d.status AS device_status,
+      d.irrigation_mode,
+      f.name AS field_name
+    FROM irrigation_schedules s
+    INNER JOIN devices d ON d.id = s.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE f.user_id = ?
+    ORDER BY s.start_time ASC, s.id DESC
+    `,
+    [userId]
+  );
+
+  return rows.map((row) => ({
+    ...formatScheduleRow(row),
+    deviceName: row.device_name || row.device_code || `Thiết bị #${row.device_id}`,
+    deviceCode: row.device_code || null,
+    deviceStatus: row.device_status || "offline",
+    irrigationMode: row.irrigation_mode || "manual",
+    fieldId: row.field_id,
+    fieldName: row.field_name || `Khu vực #${row.field_id}`,
+  }));
+};
+
 module.exports = {
   findSchedulesByDeviceId,
   findScheduleByIdAndUserId,
+  findAllSchedulesByUserId,
   createSchedule,
   updateSchedule,
   deleteSchedule,

@@ -2,6 +2,7 @@ const deviceModel = require("../model/device.model");
 const fieldModel = require("../model/field.model");
 const pumpLogModel = require("../model/pumpLog.model");
 const scheduleModel = require("../model/schedule.model");
+const deviceDataModel = require("../model/deviceData.model");
 const { getDeviceHistoryData } = require("../services/deviceHistory.service");
 const {
   getActiveTimer,
@@ -781,5 +782,131 @@ exports.deleteSchedule = async (req, res) => {
   } catch (error) {
     console.error("Delete schedule error:", error);
     return res.status(500).json({ message: "Không thể xóa lịch tưới" });
+  }
+};
+
+exports.getAllSchedules = async (req, res) => {
+  try {
+    const schedules = await scheduleModel.findAllSchedulesByUserId(req.id);
+    return res.status(200).json({ schedules });
+  } catch (error) {
+    console.error("Get all schedules error:", error);
+    return res.status(500).json({ message: "Không thể tải danh sách lịch tưới" });
+  }
+};
+
+exports.batchCreateSchedules = async (req, res) => {
+  const {
+    name,
+    startTime,
+    durationMinutes,
+    daysOfWeek,
+    isEnabled = true,
+    deviceIds,
+    fieldId,
+  } = req.body || {};
+
+  const trimmedName = String(name || "").trim();
+  if (trimmedName.length < 2 || trimmedName.length > 80) {
+    return res
+      .status(400)
+      .json({ message: "Tên lịch tưới phải từ 2 đến 80 ký tự" });
+  }
+
+  if (!TIME_REGEX.test(String(startTime || ""))) {
+    return res
+      .status(400)
+      .json({ message: "Giờ bắt đầu phải có định dạng HH:MM (ví dụ 06:30)" });
+  }
+
+  const parsedDuration = Number(durationMinutes);
+  if (!Number.isInteger(parsedDuration) || parsedDuration < 1 || parsedDuration > 180) {
+    return res
+      .status(400)
+      .json({ message: "Thời lượng tưới phải là số nguyên từ 1 đến 180 phút" });
+  }
+
+  const normalizedDays = normalizeDaysOfWeek(daysOfWeek);
+  if (!normalizedDays) {
+    return res
+      .status(400)
+      .json({ message: "Vui lòng chọn ít nhất 1 ngày trong tuần" });
+  }
+
+  try {
+    const allUserDevices = await deviceModel.findAllDevicesWithLatestData(req.id);
+    let targetDevices = [];
+
+    if (Array.isArray(deviceIds) && deviceIds.length > 0) {
+      const idSet = new Set(deviceIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0));
+      targetDevices = allUserDevices.filter((d) => idSet.has(Number(d.id)));
+    } else if (Number.isInteger(Number(fieldId)) && Number(fieldId) > 0) {
+      targetDevices = allUserDevices.filter((d) => Number(d.field_id) === Number(fieldId));
+    }
+
+    if (targetDevices.length === 0) {
+      return res
+        .status(400)
+        .json({ message: "Không tìm thấy thiết bị hợp lệ để áp dụng lịch tưới" });
+    }
+
+    const created = [];
+    for (const device of targetDevices) {
+      const schedule = await scheduleModel.createSchedule({
+        deviceId: device.id,
+        userId: req.id,
+        name: trimmedName,
+        startTime: String(startTime),
+        durationMinutes: parsedDuration,
+        daysOfWeek: normalizedDays,
+        isEnabled: Boolean(isEnabled),
+      });
+      if (schedule) {
+        created.push({
+          ...schedule,
+          deviceName: device.name || device.device_code,
+          deviceCode: device.device_code,
+          fieldId: device.field_id,
+          fieldName: device.field_name,
+        });
+      }
+    }
+
+    return res.status(201).json({
+      message: `Đã gán lịch tưới cho ${created.length} thiết bị`,
+      schedules: created,
+    });
+  } catch (error) {
+    console.error("Batch create schedules error:", error);
+    return res.status(500).json({ message: "Không thể gán lịch tưới hàng loạt" });
+  }
+};
+
+exports.getReportsOverview = async (req, res) => {
+  const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 90);
+  const fieldId =
+    req.query.fieldId && req.query.fieldId !== "all"
+      ? Number(req.query.fieldId)
+      : null;
+
+  if (fieldId !== null && (!Number.isInteger(fieldId) || fieldId <= 0)) {
+    return res.status(400).json({ message: "fieldId không hợp lệ" });
+  }
+
+  try {
+    const [pumpReport, environmentTrend] = await Promise.all([
+      pumpLogModel.findPumpLogsReportByUserId(req.id, { days, fieldId, limit: 150 }),
+      deviceDataModel.findEnvironmentReportByUserId(req.id, { days, fieldId }),
+    ]);
+
+    return res.status(200).json({
+      days,
+      fieldId,
+      pump: pumpReport,
+      environment: environmentTrend,
+    });
+  } catch (error) {
+    console.error("Get reports overview error:", error);
+    return res.status(500).json({ message: "Không thể tải dữ liệu báo cáo" });
   }
 };

@@ -1,10 +1,17 @@
-import { Home, Cpu, Bell, UserCog } from "lucide-react";
+import {
+  Map,
+  Cpu,
+  CalendarClock,
+  Bell,
+  BarChart3,
+  UserCog,
+} from "lucide-react";
 
 export const navItems = [
   {
     title: "Bản đồ nông trại",
     url: "/dashboard",
-    icon: Home,
+    icon: Map,
   },
   {
     title: "Thiết bị IoT",
@@ -12,9 +19,19 @@ export const navItems = [
     icon: Cpu,
   },
   {
-    title: "Thông báo",
+    title: "Tự động hóa & Lịch tưới",
+    url: "/user/automation",
+    icon: CalendarClock,
+  },
+  {
+    title: "Cảnh báo & Sự kiện",
     url: "/user/notifications",
     icon: Bell,
+  },
+  {
+    title: "Báo cáo & Thống kê",
+    url: "/user/reports",
+    icon: BarChart3,
   },
   {
     title: "Tài khoản & Cài đặt",

@@ -62,6 +62,7 @@ const Notifications = () => {
     deleteReadNotifications,
   } = useNotificationContext();
 
+  const [alarmTab, setAlarmTab] = useState("all");
   const [readFilter, setReadFilter] = useState("all");
   const [severityFilter, setSeverityFilter] = useState("all");
   const [confirmClearReadOpen, setConfirmClearReadOpen] = useState(false);
@@ -72,21 +73,36 @@ const Notifications = () => {
     [notifications.length, unreadCount]
   );
 
+  const activeAlarmCount = useMemo(
+    () =>
+      notifications.filter((n) => {
+        const isRead = Boolean(n.is_read ?? n.isRead);
+        const sev = String(n.severity || "info").toLowerCase();
+        return !isRead && (sev === "critical" || sev === "warning");
+      }).length,
+    [notifications]
+  );
+
   const filteredNotifications = useMemo(() => {
     return notifications.filter((notification) => {
-      if (readFilter === "unread") {
-        const isRead = Boolean(notification.is_read ?? notification.isRead);
-        if (isRead) return false;
+      const isRead = Boolean(notification.is_read ?? notification.isRead);
+      const sev = String(notification.severity || "info").toLowerCase();
+
+      if (alarmTab === "active") {
+        if (isRead || (sev !== "critical" && sev !== "warning")) return false;
       }
 
-      if (severityFilter !== "all") {
-        const sev = String(notification.severity || "info").toLowerCase();
-        if (sev !== severityFilter) return false;
+      if (readFilter === "unread" && isRead) {
+        return false;
+      }
+
+      if (severityFilter !== "all" && sev !== severityFilter) {
+        return false;
       }
 
       return true;
     });
-  }, [notifications, readFilter, severityFilter]);
+  }, [notifications, alarmTab, readFilter, severityFilter]);
 
   const handleMarkAsRead = async (notification) => {
     const isRead = Boolean(notification.is_read ?? notification.isRead);
@@ -148,10 +164,14 @@ const Notifications = () => {
 
             <div>
               <h1 className="font-display text-2xl font-semibold text-ink">
-                Nhật ký thông báo
+                Cảnh báo & Sự kiện
               </h1>
 
               <p className="mt-1 text-sm text-ink-muted">
+                <span className="num font-medium text-error">
+                  {activeAlarmCount}
+                </span>{" "}
+                cảnh báo đang mở ·{" "}
                 <span className="num font-medium text-ink">{unreadCount}</span>{" "}
                 chưa đọc ·{" "}
                 <span className="num font-medium text-ink">
@@ -186,6 +206,34 @@ const Notifications = () => {
             </Button>
           </div>
         </header>
+
+        {/* Alarm View Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-rule pb-3">
+          <button
+            type="button"
+            onClick={() => setAlarmTab("active")}
+            className={`inline-flex items-center gap-2 rounded-pill px-4 py-1.5 text-sm font-medium transition-colors ${
+              alarmTab === "active"
+                ? "bg-ink text-paper-2"
+                : "border border-rule bg-paper-2 text-ink-2 hover:bg-paper-3"
+            }`}
+          >
+            <AlertTriangle className="size-4" />
+            Cảnh báo đang mở ({activeAlarmCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setAlarmTab("all")}
+            className={`inline-flex items-center gap-2 rounded-pill px-4 py-1.5 text-sm font-medium transition-colors ${
+              alarmTab === "all"
+                ? "bg-ink text-paper-2"
+                : "border border-rule bg-paper-2 text-ink-2 hover:bg-paper-3"
+            }`}
+          >
+            <Bell className="size-4" />
+            Lịch sử sự kiện ({notifications.length})
+          </button>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">

@@ -8,6 +8,25 @@ const {
   readApiLimiter,
 } = require("../middlewares/middlewares");
 
+router.get(
+  "/schedules/all",
+  verifyJWT,
+  readApiLimiter,
+  deviceControllers.getAllSchedules
+);
+router.post(
+  "/schedules/batch",
+  verifyJWT,
+  writeApiLimiter,
+  deviceControllers.batchCreateSchedules
+);
+router.get(
+  "/reports/overview",
+  verifyJWT,
+  readApiLimiter,
+  deviceControllers.getReportsOverview
+);
+
 router.patch(
   "/:deviceId/mode",
   verifyJWT,

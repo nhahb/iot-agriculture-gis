@@ -126,6 +126,146 @@ const findPumpLogsByDeviceId = async (deviceId, limit = 50) => {
   };
 };
 
+const findPumpLogsReportByUserId = async (
+  userId,
+  { days = 30, fieldId = null, limit = 100 } = {}
+) => {
+  const safeDays = Math.min(Math.max(Number(days) || 30, 1), 90);
+  const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 300);
+  const hasFieldFilter = Number.isInteger(Number(fieldId)) && Number(fieldId) > 0;
+  const fieldClause = hasFieldFilter ? "AND f.id = ?" : "";
+  const baseParams = hasFieldFilter
+    ? [userId, safeDays, Number(fieldId)]
+    : [userId, safeDays];
+
+  const [[summaryRow]] = await pool.execute(
+    `
+    SELECT
+      SUM(CASE WHEN pl.action = 'on' THEN 1 ELSE 0 END) AS total_runs,
+      COALESCE(SUM(pl.duration_seconds), 0) AS total_duration_seconds,
+      COUNT(DISTINCT pl.device_id) AS active_devices,
+      SUM(CASE WHEN pl.action = 'on' AND pl.source = 'manual' THEN 1 ELSE 0 END) AS manual_runs,
+      SUM(CASE WHEN pl.action = 'on' AND pl.source = 'auto' THEN 1 ELSE 0 END) AS auto_runs,
+      SUM(CASE WHEN pl.action = 'on' AND pl.source IN ('schedule', 'timer') THEN 1 ELSE 0 END) AS schedule_runs
+    FROM pump_logs pl
+    INNER JOIN devices d ON d.id = pl.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE f.user_id = ?
+      AND pl.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      ${fieldClause}
+    `,
+    baseParams
+  );
+
+  const [dailyRows] = await pool.execute(
+    `
+    SELECT
+      DATE_FORMAT(pl.created_at, '%Y-%m-%d') AS day,
+      SUM(CASE WHEN pl.action = 'on' THEN 1 ELSE 0 END) AS runs,
+      ROUND(COALESCE(SUM(pl.duration_seconds), 0) / 60, 1) AS duration_minutes
+    FROM pump_logs pl
+    INNER JOIN devices d ON d.id = pl.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE f.user_id = ?
+      AND pl.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      ${fieldClause}
+    GROUP BY DATE_FORMAT(pl.created_at, '%Y-%m-%d')
+    ORDER BY day ASC
+    `,
+    baseParams
+  );
+
+  const [fieldRows] = await pool.execute(
+    `
+    SELECT
+      f.id AS field_id,
+      f.name AS field_name,
+      COUNT(DISTINCT d.id) AS device_count,
+      SUM(CASE WHEN pl.action = 'on' THEN 1 ELSE 0 END) AS runs,
+      ROUND(COALESCE(SUM(pl.duration_seconds), 0) / 60, 1) AS duration_minutes
+    FROM fields f
+    LEFT JOIN devices d ON d.field_id = f.id
+    LEFT JOIN pump_logs pl
+      ON pl.device_id = d.id
+      AND pl.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+    WHERE f.user_id = ?
+      ${hasFieldFilter ? "AND f.id = ?" : ""}
+    GROUP BY f.id, f.name
+    ORDER BY runs DESC, f.name ASC
+    `,
+    hasFieldFilter
+      ? [safeDays, userId, Number(fieldId)]
+      : [safeDays, userId]
+  );
+
+  const [logRows] = await pool.execute(
+    `
+    SELECT
+      pl.id,
+      pl.device_id,
+      pl.user_id,
+      pl.action,
+      pl.source,
+      pl.duration_seconds,
+      pl.note,
+      pl.created_at,
+      d.name AS device_name,
+      d.device_code,
+      f.id AS field_id,
+      f.name AS field_name,
+      u.name AS user_name
+    FROM pump_logs pl
+    INNER JOIN devices d ON d.id = pl.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    LEFT JOIN users u ON u.id = pl.user_id
+    WHERE f.user_id = ?
+      AND pl.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      ${fieldClause}
+    ORDER BY pl.created_at DESC, pl.id DESC
+    LIMIT ${safeLimit}
+    `,
+    baseParams
+  );
+
+  return {
+    summary: {
+      totalRuns: Number(summaryRow?.total_runs ?? 0),
+      totalDurationSeconds: Number(summaryRow?.total_duration_seconds ?? 0),
+      activeDevices: Number(summaryRow?.active_devices ?? 0),
+      manualRuns: Number(summaryRow?.manual_runs ?? 0),
+      autoRuns: Number(summaryRow?.auto_runs ?? 0),
+      scheduleRuns: Number(summaryRow?.schedule_runs ?? 0),
+    },
+    daily: dailyRows.map((r) => ({
+      day: r.day,
+      runs: Number(r.runs ?? 0),
+      durationMinutes: Number(r.duration_minutes ?? 0),
+    })),
+    byField: fieldRows.map((r) => ({
+      fieldId: r.field_id,
+      fieldName: r.field_name,
+      deviceCount: Number(r.device_count ?? 0),
+      runs: Number(r.runs ?? 0),
+      durationMinutes: Number(r.duration_minutes ?? 0),
+    })),
+    logs: logRows.map((r) => ({
+      id: r.id,
+      deviceId: r.device_id,
+      deviceName: r.device_name || r.device_code || `Thiết bị #${r.device_id}`,
+      deviceCode: r.device_code,
+      fieldId: r.field_id,
+      fieldName: r.field_name,
+      userName: r.user_name || null,
+      action: r.action,
+      source: r.source,
+      durationSeconds:
+        r.duration_seconds !== null ? Number(r.duration_seconds) : null,
+      note: r.note,
+      createdAt: r.created_at,
+    })),
+  };
+};
+
 const cleanupOldPumpLogs = async (retentionDays = 90) => {
   const days = Math.max(30, Number(retentionDays) || 90);
   const [result] = await pool.execute(
@@ -141,5 +281,6 @@ const cleanupOldPumpLogs = async (retentionDays = 90) => {
 module.exports = {
   recordPumpEvent,
   findPumpLogsByDeviceId,
+  findPumpLogsReportByUserId,
   cleanupOldPumpLogs,
 };

@@ -2,15 +2,19 @@ import { useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  LoaderCircle,
   MapPinned,
   Pencil,
   Plus,
+  Power,
   Ruler,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { area as calculateArea } from "@turf/area";
 import { toast } from "sonner";
+import useAxiosPrivate from "@/hooks/useAxiosPrivate";
 import { Button } from "../ui/button";
 import ConfirmDialog from "../ui/confirm-dialog";
 import SensorHeatmapControl from "@/components/map/SensorHeatmapControl";
@@ -56,9 +60,11 @@ const FieldInfoPanel = ({
   setHeatmapAlgorithm,
   heatmapInfo,
 }) => {
+  const axiosPrivate = useAxiosPrivate();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [batchActionBusy, setBatchActionBusy] = useState(null);
 
   if (!selectedField) return null;
 
@@ -66,6 +72,23 @@ const FieldInfoPanel = ({
   const fieldName = properties.name || "Khu vực chưa đặt tên";
   const fieldAddress = properties.address || "Chưa cập nhật địa chỉ";
   const fieldArea = getDisplayArea(selectedField);
+
+  const handleBatchControl = async (action) => {
+    if (!properties.id) return;
+    try {
+      setBatchActionBusy(action);
+      const res = await axiosPrivate.post(`/field/${properties.id}/batch-control`, {
+        action,
+      });
+      toast.success(res.data?.message || "Đã gửi lệnh điều khiển khu vực");
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Không thể điều khiển khu vực"
+      );
+    } finally {
+      setBatchActionBusy(null);
+    }
+  };
 
   const handleClose = () => {
     setSelectedField(null);
@@ -248,6 +271,60 @@ const FieldInfoPanel = ({
                   <Trash2 className="size-3" />
                   Xóa
                 </Button>
+              </div>
+
+              {/* Quick Group Control for Field */}
+              <div className="space-y-1.5 border-t border-rule pt-2.5">
+                <p className="text-[11px] font-medium text-ink-muted">
+                  Điều khiển nhanh toàn khu vực
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(batchActionBusy)}
+                    onClick={() => handleBatchControl("pump_on")}
+                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-green-soft hover:text-green"
+                  >
+                    {batchActionBusy === "pump_on" ? (
+                      <LoaderCircle className="size-3 animate-spin" />
+                    ) : (
+                      <Power className="size-3" />
+                    )}
+                    Bật bơm
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(batchActionBusy)}
+                    onClick={() => handleBatchControl("pump_off")}
+                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-paper-3"
+                  >
+                    {batchActionBusy === "pump_off" ? (
+                      <LoaderCircle className="size-3 animate-spin" />
+                    ) : (
+                      <Power className="size-3" />
+                    )}
+                    Tắt bơm
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={Boolean(batchActionBusy)}
+                    onClick={() => handleBatchControl("mode_auto")}
+                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-paper-3"
+                  >
+                    {batchActionBusy === "mode_auto" ? (
+                      <LoaderCircle className="size-3 animate-spin" />
+                    ) : (
+                      <Zap className="size-3" />
+                    )}
+                    Tự động
+                  </Button>
+                </div>
               </div>
             </div>
 

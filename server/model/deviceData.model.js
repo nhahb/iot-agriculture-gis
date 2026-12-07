@@ -338,6 +338,73 @@ const findDailyHistory = async ({
   return rows;
 };
 
+const findEnvironmentReportByUserId = async (
+  userId,
+  { days = 7, fieldId = null } = {}
+) => {
+  const safeDays = Math.min(Math.max(Number(days) || 7, 1), 90);
+  const hasFieldFilter = Number.isInteger(Number(fieldId)) && Number(fieldId) > 0;
+  const fieldClause = hasFieldFilter ? "AND f.id = ?" : "";
+  const params = hasFieldFilter
+    ? [userId, safeDays, Number(fieldId)]
+    : [userId, safeDays];
+
+  const [hourlyRows] = await pool.execute(
+    `
+    SELECT
+      DATE_FORMAT(h.hour_start, '%Y-%m-%d') AS day,
+      ROUND(AVG(h.avg_temperature), 2) AS avg_temperature,
+      ROUND(AVG(h.avg_humidity), 2) AS avg_humidity,
+      ROUND(AVG(h.avg_soil_adc), 0) AS avg_soil_adc,
+      SUM(h.sample_count) AS sample_count
+    FROM device_data_hourly h
+    INNER JOIN devices d ON d.id = h.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE f.user_id = ?
+      AND h.hour_start >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      ${fieldClause}
+    GROUP BY DATE_FORMAT(h.hour_start, '%Y-%m-%d')
+    ORDER BY day ASC
+    `,
+    params
+  );
+
+  let trend = hourlyRows;
+
+  // Fallback sang dữ liệu realtime nếu bảng hourly chưa có bản ghi nào trong khoảng thời gian
+  if (trend.length === 0) {
+    const [realtimeRows] = await pool.execute(
+      `
+      SELECT
+        DATE_FORMAT(r.created_at, '%Y-%m-%d') AS day,
+        ROUND(AVG(r.temperature), 2) AS avg_temperature,
+        ROUND(AVG(r.humidity), 2) AS avg_humidity,
+        ROUND(AVG(r.soil_adc), 0) AS avg_soil_adc,
+        COUNT(*) AS sample_count
+      FROM device_data_realtime r
+      INNER JOIN devices d ON d.id = r.device_id
+      INNER JOIN fields f ON f.id = d.field_id
+      WHERE f.user_id = ?
+        AND r.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+        ${fieldClause}
+      GROUP BY DATE_FORMAT(r.created_at, '%Y-%m-%d')
+      ORDER BY day ASC
+      `,
+      params
+    );
+    trend = realtimeRows;
+  }
+
+  return trend.map((row) => ({
+    day: row.day,
+    avgTemperature:
+      row.avg_temperature !== null ? Number(row.avg_temperature) : null,
+    avgHumidity: row.avg_humidity !== null ? Number(row.avg_humidity) : null,
+    avgSoilAdc: row.avg_soil_adc !== null ? Number(row.avg_soil_adc) : null,
+    sampleCount: Number(row.sample_count ?? 0),
+  }));
+};
+
 const cleanupOldRealtimeData = async (retentionDays = 7) => {
   const days = Math.max(1, Number(retentionDays) || 7);
   const [result] = await pool.execute(
@@ -367,6 +434,7 @@ module.exports = {
   aggregateHourlyData,
   findHourlyHistory,
   findDailyHistory,
+  findEnvironmentReportByUserId,
   cleanupOldRealtimeData,
   cleanupOldHourlyData,
 };

@@ -9,6 +9,8 @@ import Admin from "./pages/Admin";
 import PersistLogin from "./pages/PersistLogin";
 import Users from "./pages/Users";
 import Device from "./pages/Device";
+import Automation from "./pages/Automation";
+import Reports from "./pages/Reports";
 import Notifications from "./pages/Notifications";
 import NotFound from "./pages/NotFound";
 import { NotificationProvider } from "./context/NotificationContext";
@@ -38,6 +40,8 @@ function App() {
                 <Route path="account" element={<Users />} />
                 <Route path="settings" element={<Users />} />
                 <Route path="devices" element={<Device />} />
+                <Route path="automation" element={<Automation />} />
+                <Route path="reports" element={<Reports />} />
                 <Route path="notifications" element={<Notifications />} />
               </Route>
             </Route>
