@@ -5,6 +5,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
 import { navItems } from "@/components/layout/navItems";
@@ -17,6 +18,7 @@ export default function SidebarMainMenu() {
   const location = useLocation();
   const { unreadCount } = useNotificationContext();
   const { auth } = useAuth();
+  const { isMobile, setOpenMobile } = useSidebar();
 
   const menuItems =
     auth?.role === "admin"
@@ -61,6 +63,9 @@ export default function SidebarMainMenu() {
                 >
                   <Link
                     to={item.url}
+                    onClick={() => {
+                      if (isMobile) setOpenMobile(false);
+                    }}
                     className="flex w-full items-center gap-2.5"
                   >
                     <item.icon

@@ -558,6 +558,106 @@ const findEnvironmentReportByUserId = async (
   }));
 };
 
+const findFieldHeatmapTimeline = async ({
+  fieldId,
+  userId,
+  hours = 24,
+}) => {
+  const safeHours = Math.min(Math.max(Number(hours) || 24, 1), 72);
+  const now = new Date();
+  const from = new Date(now.getTime() - safeHours * 60 * 60 * 1000);
+  from.setMinutes(0, 0, 0);
+
+  const [hourlyRows, realtimeRows] = await Promise.all([
+    pool.execute(
+      `
+      SELECT
+        h.device_id,
+        h.hour_start AS hour_time,
+        h.sample_count,
+        h.avg_temperature AS temperature,
+        h.avg_humidity AS humidity,
+        h.avg_soil_adc AS soil_adc,
+        h.avg_heat_index_c AS heat_index_c
+      FROM device_data_hourly h
+      INNER JOIN devices d ON d.id = h.device_id
+      INNER JOIN fields f ON f.id = d.field_id
+      WHERE f.id = ?
+        AND f.user_id = ?
+        AND h.hour_start >= ?
+        AND h.hour_start <= ?
+      ORDER BY h.hour_start ASC, h.device_id ASC
+      `,
+      [fieldId, userId, from, now]
+    ),
+    pool.execute(
+      `
+      SELECT
+        r.device_id,
+        STR_TO_DATE(DATE_FORMAT(r.created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s') AS hour_time,
+        COUNT(*) AS sample_count,
+        ROUND(AVG(r.temperature), 2) AS temperature,
+        ROUND(AVG(r.humidity), 2) AS humidity,
+        ROUND(AVG(r.soil_adc), 0) AS soil_adc,
+        ROUND(AVG(r.heat_index_c), 2) AS heat_index_c
+      FROM device_data_realtime r
+      INNER JOIN devices d ON d.id = r.device_id
+      INNER JOIN fields f ON f.id = d.field_id
+      WHERE f.id = ?
+        AND f.user_id = ?
+        AND r.created_at >= ?
+        AND r.created_at <= ?
+      GROUP BY
+        r.device_id,
+        STR_TO_DATE(DATE_FORMAT(r.created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s')
+      ORDER BY hour_time ASC, r.device_id ASC
+      `,
+      [fieldId, userId, from, now]
+    ),
+  ]);
+
+  const toHourKey = (val) => {
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return String(val);
+    d.setMinutes(0, 0, 0);
+    return d.toISOString();
+  };
+
+  const frameMap = new Map();
+
+  const upsertRow = (row) => {
+    const hourKey = toHourKey(row.hour_time);
+    if (!frameMap.has(hourKey)) {
+      frameMap.set(hourKey, new Map());
+    }
+    const devMap = frameMap.get(hourKey);
+    const devKey = String(row.device_id);
+    const existing = devMap.get(devKey);
+    const count = Number(row.sample_count ?? 0);
+
+    if (!existing || count > existing.sampleCount) {
+      devMap.set(devKey, {
+        temperature: row.temperature !== null ? Number(row.temperature) : null,
+        humidity: row.humidity !== null ? Number(row.humidity) : null,
+        soilAdc: row.soil_adc !== null ? Number(row.soil_adc) : null,
+        heatIndexC: row.heat_index_c !== null ? Number(row.heat_index_c) : null,
+        sampleCount: count,
+      });
+    }
+  };
+
+  for (const row of hourlyRows[0]) upsertRow(row);
+  for (const row of realtimeRows[0]) upsertRow(row);
+
+  return Array.from(frameMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([hour, devMap]) => ({
+      hour,
+      deviceCount: devMap.size,
+      readings: Object.fromEntries(devMap.entries()),
+    }));
+};
+
 const cleanupOldRealtimeData = async (retentionDays = 7) => {
   const days = Math.max(1, Number(retentionDays) || 7);
   const [result] = await pool.execute(
@@ -591,6 +691,7 @@ module.exports = {
   findRealtimeHourlyBuckets,
   findRealtimeDailyBuckets,
   findEnvironmentReportByUserId,
+  findFieldHeatmapTimeline,
   cleanupOldRealtimeData,
   cleanupOldHourlyData,
 };

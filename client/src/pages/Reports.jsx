@@ -282,7 +282,7 @@ export default function Reports() {
 
         {/* KPI Cards */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-xl border border-rule bg-paper-2 p-4">
+          <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
               <span>Tổng lượt tưới</span>
               <Power className="size-4 text-signal" />
@@ -295,7 +295,7 @@ export default function Reports() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-rule bg-paper-2 p-4">
+          <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
               <span>Tổng thời gian tưới</span>
               <Clock3 className="size-4 text-water" />
@@ -308,7 +308,7 @@ export default function Reports() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-rule bg-paper-2 p-4">
+          <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
               <span>Tỷ lệ tự động / lịch</span>
               <Zap className="size-4 text-green" />
@@ -322,7 +322,7 @@ export default function Reports() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-rule bg-paper-2 p-4">
+          <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
               <span>Thiết bị có vận hành</span>
               <Droplets className="size-4 text-ink-muted" />
@@ -365,7 +365,7 @@ export default function Reports() {
         </div>
 
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-rule bg-paper-2 py-16 text-sm text-ink-muted">
+          <div className="flex items-center justify-center gap-2 rounded-card border border-rule bg-paper-2 py-16 text-sm text-ink-muted">
             <LoaderCircle className="size-5 animate-spin" />
             Đang tổng hợp báo cáo...
           </div>
@@ -373,7 +373,7 @@ export default function Reports() {
           <div className="space-y-5">
             {/* Daily Bar Chart + By Field */}
             <div className="grid gap-4 lg:grid-cols-3">
-              <div className="rounded-xl border border-rule bg-paper-2 p-4 lg:col-span-2">
+              <div className="rounded-card border border-rule bg-paper-2 p-4 lg:col-span-2">
                 <h2 className="font-display text-base font-semibold text-ink">
                   Lượt tưới & thời lượng theo ngày
                 </h2>
@@ -392,7 +392,15 @@ export default function Reports() {
                         <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
                         <XAxis dataKey="day" fontSize={12} />
                         <YAxis fontSize={12} />
-                        <Tooltip />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "var(--paper-2)",
+                            borderColor: "var(--rule-strong)",
+                            borderRadius: "10px",
+                            color: "var(--ink)",
+                            fontSize: "12px",
+                          }}
+                        />
                         <Legend />
                         <Bar
                           dataKey="runs"
@@ -412,7 +420,7 @@ export default function Reports() {
                 )}
               </div>
 
-              <div className="rounded-xl border border-rule bg-paper-2 p-4">
+              <div className="rounded-card border border-rule bg-paper-2 p-4">
                 <h2 className="font-display text-base font-semibold text-ink">
                   Tổng hợp theo khu vực
                 </h2>
@@ -455,7 +463,7 @@ export default function Reports() {
             </div>
 
             {/* Pump logs table */}
-            <div className="overflow-hidden rounded-xl border border-rule bg-paper-2">
+            <div className="overflow-hidden rounded-card border border-rule bg-paper-2">
               <div className="border-b border-rule px-4 py-3">
                 <h2 className="font-display text-base font-semibold text-ink">
                   Nhật ký vận hành máy bơm gần nhất
@@ -525,7 +533,7 @@ export default function Reports() {
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-rule bg-paper-2 p-4">
+          <div className="rounded-card border border-rule bg-paper-2 p-4">
             <h2 className="font-display text-base font-semibold text-ink">
               Biểu đồ nhiệt độ, độ ẩm không khí & độ ẩm đất trung bình theo ngày
             </h2>
@@ -544,7 +552,15 @@ export default function Reports() {
                     <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
                     <XAxis dataKey="day" fontSize={12} />
                     <YAxis fontSize={12} />
-                    <Tooltip />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "var(--paper-2)",
+                        borderColor: "var(--rule-strong)",
+                        borderRadius: "10px",
+                        color: "var(--ink)",
+                        fontSize: "12px",
+                      }}
+                    />
                     <Legend />
                     <Line
                       type="monotone"

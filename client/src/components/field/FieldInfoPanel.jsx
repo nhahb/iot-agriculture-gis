@@ -59,6 +59,17 @@ const FieldInfoPanel = ({
   heatmapAlgorithm,
   setHeatmapAlgorithm,
   heatmapInfo,
+  heatmapMode,
+  setHeatmapMode,
+  timelineFrames,
+  timelineLoading,
+  timelineIndex,
+  setTimelineIndex,
+  isPlaying,
+  setIsPlaying,
+  playbackSpeed,
+  setPlaybackSpeed,
+  onRefreshTimeline,
 }) => {
   const axiosPrivate = useAxiosPrivate();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -285,12 +296,13 @@ const FieldInfoPanel = ({
                     variant="outline"
                     disabled={Boolean(batchActionBusy)}
                     onClick={() => handleBatchControl("pump_on")}
-                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-green-soft hover:text-green"
+                    title="Bật toàn bộ máy bơm trong khu vực này"
+                    className="furrow-key h-7 gap-1 whitespace-nowrap px-2 text-[11px] font-medium hover:bg-green-soft hover:text-green"
                   >
                     {batchActionBusy === "pump_on" ? (
                       <LoaderCircle className="size-3 animate-spin" />
                     ) : (
-                      <Power className="size-3" />
+                      <Power className="size-3 shrink-0" />
                     )}
                     Bật bơm
                   </Button>
@@ -300,12 +312,13 @@ const FieldInfoPanel = ({
                     variant="outline"
                     disabled={Boolean(batchActionBusy)}
                     onClick={() => handleBatchControl("pump_off")}
-                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-paper-3"
+                    title="Tắt toàn bộ máy bơm trong khu vực này"
+                    className="furrow-key h-7 gap-1 whitespace-nowrap px-2 text-[11px] font-medium hover:bg-paper-3"
                   >
                     {batchActionBusy === "pump_off" ? (
                       <LoaderCircle className="size-3 animate-spin" />
                     ) : (
-                      <Power className="size-3" />
+                      <Power className="size-3 shrink-0" />
                     )}
                     Tắt bơm
                   </Button>
@@ -315,12 +328,13 @@ const FieldInfoPanel = ({
                     variant="outline"
                     disabled={Boolean(batchActionBusy)}
                     onClick={() => handleBatchControl("mode_auto")}
-                    className="furrow-key h-7 gap-1 px-2 text-[11px] font-medium hover:bg-paper-3"
+                    title="Chuyển tất cả thiết bị trong khu vực sang chế độ tự động"
+                    className="furrow-key h-7 gap-1 whitespace-nowrap px-2 text-[11px] font-medium hover:bg-paper-3"
                   >
                     {batchActionBusy === "mode_auto" ? (
                       <LoaderCircle className="size-3 animate-spin" />
                     ) : (
-                      <Zap className="size-3" />
+                      <Zap className="size-3 shrink-0" />
                     )}
                     Tự động
                   </Button>
@@ -338,6 +352,17 @@ const FieldInfoPanel = ({
               heatmapAlgorithm={heatmapAlgorithm}
               setHeatmapAlgorithm={setHeatmapAlgorithm}
               heatmapInfo={heatmapInfo}
+              heatmapMode={heatmapMode}
+              setHeatmapMode={setHeatmapMode}
+              timelineFrames={timelineFrames}
+              timelineLoading={timelineLoading}
+              timelineIndex={timelineIndex}
+              setTimelineIndex={setTimelineIndex}
+              isPlaying={isPlaying}
+              setIsPlaying={setIsPlaying}
+              playbackSpeed={playbackSpeed}
+              setPlaybackSpeed={setPlaybackSpeed}
+              onRefreshTimeline={onRefreshTimeline}
             />
           </>
         )}

@@ -1,10 +1,12 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
 import * as turf from "@turf/turf";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { History, Radio } from "lucide-react";
 import { toast } from "sonner";
 
 import useMap from "@/hooks/useMap";
+import useAxiosPrivate from "@/hooks/useAxiosPrivate";
 import useField from "@/hooks/Field/useField";
 import useDevice from "@/hooks/Device/useDevice";
 import useSensorSocket from "@/hooks/useSensorSocket";
@@ -52,7 +54,14 @@ const Dashboard = () => {
   const [heatmapMetric, setHeatmapMetric] = useState("soilAdc");
   const [heatmapAlgorithm, setHeatmapAlgorithm] = useState("kriging");
   const [heatmapInfo, setHeatmapInfo] = useState(null);
+  const [heatmapMode, setHeatmapMode] = useState("live");
+  const [timelineFrames, setTimelineFrames] = useState([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineIndex, setTimelineIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
 
+  const axiosPrivate = useAxiosPrivate();
   const { setNotifications } = useNotificationContext();
   const { mapRef, drawRef } = useMap(mapContainerRef);
   const { fields, fetchFields, createField, updateField, deleteField } =
@@ -303,6 +312,91 @@ const Dashboard = () => {
     };
   }, [selectedField, devices]);
 
+  const fetchHeatmapTimeline = useCallback(
+    async (fieldId) => {
+      if (!fieldId) return;
+      try {
+        setTimelineLoading(true);
+        const res = await axiosPrivate.get(
+          `/field/${fieldId}/heatmap-timeline`,
+          { params: { hours: 24 } }
+        );
+        const frames = Array.isArray(res.data?.frames) ? res.data.frames : [];
+        setTimelineFrames(frames);
+        setTimelineIndex(frames.length > 0 ? frames.length - 1 : 0);
+      } catch (err) {
+        console.error("Fetch heatmap timeline error:", err);
+        toast.error(
+          err.response?.data?.message ||
+            "Không thể tải dữ liệu phát lại bản đồ nhiệt 24h"
+        );
+      } finally {
+        setTimelineLoading(false);
+      }
+    },
+    [axiosPrivate]
+  );
+
+  // Reset replay state when switching fields or disabling heatmap
+  useEffect(() => {
+    setIsPlaying(false);
+    setHeatmapMode("live");
+    setTimelineFrames([]);
+    setTimelineIndex(0);
+  }, [selectedField?.properties?.id]);
+
+  // Fetch 24h timeline when switching to replay mode
+  useEffect(() => {
+    if (
+      heatmapEnabled &&
+      heatmapMode === "replay" &&
+      selectedField?.properties?.id
+    ) {
+      fetchHeatmapTimeline(selectedField.properties.id);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [
+    heatmapEnabled,
+    heatmapMode,
+    selectedField?.properties?.id,
+    fetchHeatmapTimeline,
+  ]);
+
+  // Auto-advance timer during 24h replay
+  useEffect(() => {
+    if (!isPlaying || heatmapMode !== "replay" || timelineFrames.length < 2) {
+      return;
+    }
+    const intervalMs = Math.max(400, Math.round(1400 / playbackSpeed));
+    const timer = setInterval(() => {
+      setTimelineIndex((prev) => (prev + 1) % timelineFrames.length);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [isPlaying, heatmapMode, timelineFrames.length, playbackSpeed]);
+
+  const activeReplayFrame =
+    heatmapMode === "replay" && timelineFrames.length > 0
+      ? timelineFrames[Math.min(timelineIndex, timelineFrames.length - 1)]
+      : null;
+
+  const heatmapDevices = useMemo(() => {
+    if (heatmapMode !== "replay") {
+      return devices;
+    }
+    if (!activeReplayFrame) {
+      return [];
+    }
+    const readings = activeReplayFrame.readings || {};
+    return devices.map((dev) => {
+      const reading = readings[String(dev.id)] || null;
+      return {
+        ...dev,
+        latestData: reading,
+      };
+    });
+  }, [devices, heatmapMode, activeReplayFrame]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -318,7 +412,7 @@ const Dashboard = () => {
       const result = updateSensorHeatmapLayer({
         map,
         field: selectedField,
-        devices,
+        devices: heatmapDevices,
         metric: heatmapMetric,
         algorithm: heatmapAlgorithm,
       });
@@ -337,7 +431,7 @@ const Dashboard = () => {
     };
   }, [
     selectedField,
-    devices,
+    heatmapDevices,
     heatmapEnabled,
     heatmapMetric,
     heatmapAlgorithm,
@@ -416,6 +510,38 @@ const Dashboard = () => {
         />
       )}
 
+      {/* Replay Status Banner on Map */}
+      {heatmapEnabled && heatmapMode === "replay" && activeReplayFrame && (
+        <div className="pointer-events-auto absolute left-1/2 top-16 z-20 -translate-x-1/2 sm:top-[4.25rem]">
+          <div className="flex items-center gap-2 rounded-pill border border-ink bg-ink/95 px-3 py-1.5 text-xs text-paper-2 shadow-lg backdrop-blur">
+            <span className="size-2 animate-pulse rounded-full bg-signal" />
+            <History className="size-3.5 text-signal" />
+            <span className="whitespace-nowrap font-medium">
+              Phát lại 24h ·{" "}
+              <span className="num font-semibold">
+                {new Date(activeReplayFrame.hour).toLocaleString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                })}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setHeatmapMode("live");
+              }}
+              className="ml-1 inline-flex items-center gap-1 rounded-pill bg-signal px-2 py-0.5 text-[11px] font-medium text-signal-ink hover:bg-signal-hover"
+            >
+              <Radio className="size-3" />
+              Trực tiếp
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top-Center Polygon Create / Edit Dialogs */}
       <FieldCreateDialog
         pendingFeature={pendingFeature}
@@ -484,6 +610,20 @@ const Dashboard = () => {
               heatmapAlgorithm={heatmapAlgorithm}
               setHeatmapAlgorithm={setHeatmapAlgorithm}
               heatmapInfo={heatmapInfo}
+              heatmapMode={heatmapMode}
+              setHeatmapMode={setHeatmapMode}
+              timelineFrames={timelineFrames}
+              timelineLoading={timelineLoading}
+              timelineIndex={timelineIndex}
+              setTimelineIndex={setTimelineIndex}
+              isPlaying={isPlaying}
+              setIsPlaying={setIsPlaying}
+              playbackSpeed={playbackSpeed}
+              setPlaybackSpeed={setPlaybackSpeed}
+              onRefreshTimeline={() =>
+                selectedField?.properties?.id &&
+                fetchHeatmapTimeline(selectedField.properties.id)
+              }
             />
           )}
         </div>

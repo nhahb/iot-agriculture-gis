@@ -5,8 +5,15 @@ const {
   verifyJWT,
   writeApiLimiter,
   mqttControlLimiter,
+  readApiLimiter,
 } = require("../middlewares/middlewares");
 
+router.get(
+  "/:id/heatmap-timeline",
+  verifyJWT,
+  readApiLimiter,
+  fieldControllers.getFieldHeatmapTimeline
+);
 router.post(
   "/:id/batch-control",
   verifyJWT,

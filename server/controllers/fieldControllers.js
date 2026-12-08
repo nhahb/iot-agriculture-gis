@@ -1,5 +1,6 @@
 const fieldModel = require("../model/field.model");
 const deviceModel = require("../model/device.model");
+const deviceDataModel = require("../model/deviceData.model");
 const pumpLogModel = require("../model/pumpLog.model");
 const {
   MAX_SOIL_THRESHOLD,
@@ -273,5 +274,33 @@ exports.batchControlField = async (req, res) => {
     return res
       .status(500)
       .json({ message: "Không thể điều khiển hàng loạt khu vực" });
+  }
+};
+
+exports.getFieldHeatmapTimeline = async (req, res) => {
+  const fieldId = Number(req.params.id);
+  const hours = Math.min(Math.max(Number(req.query.hours) || 24, 1), 72);
+
+  if (!Number.isInteger(fieldId) || fieldId <= 0) {
+    return res.status(400).json({ message: "fieldId không hợp lệ" });
+  }
+
+  try {
+    const frames = await deviceDataModel.findFieldHeatmapTimeline({
+      fieldId,
+      userId: req.id,
+      hours,
+    });
+
+    return res.status(200).json({
+      fieldId,
+      hours,
+      frames,
+    });
+  } catch (error) {
+    console.error("Get field heatmap timeline error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể tải dữ liệu phát lại bản đồ nhiệt 24h" });
   }
 };

@@ -403,7 +403,10 @@ export default function Automation() {
                 <span className="num font-medium text-ink">
                   {stats.autoDevices}/{stats.totalDevices}
                 </span>{" "}
-                thiết bị ở chế độ tự động
+                thiết bị ở chế độ tự động ·{" "}
+                <span className="font-medium text-green">
+                  Đồng bộ ESP32 (UTC+7)
+                </span>
               </p>
             </div>
           </div>
@@ -632,7 +635,7 @@ export default function Automation() {
 
         {/* Loading state */}
         {isLoading ? (
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-rule bg-paper-2 py-16 text-sm text-ink-muted">
+          <div className="flex items-center justify-center gap-2 rounded-card border border-rule bg-paper-2 py-16 text-sm text-ink-muted">
             <LoaderCircle className="size-5 animate-spin" />
             Đang tải dữ liệu tự động hóa...
           </div>
@@ -680,7 +683,7 @@ export default function Automation() {
                       return (
                         <article
                           key={schedule.id}
-                          className="flex flex-col justify-between gap-3 rounded-xl border border-rule bg-paper-2 p-4 transition-colors hover:border-ink/40"
+                          className="flex flex-col justify-between gap-3 rounded-card border border-rule bg-paper-2 p-4 transition-colors hover:border-ink/40"
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -783,7 +786,7 @@ export default function Automation() {
                     return (
                       <article
                         key={field.id}
-                        className="flex flex-col justify-between gap-4 rounded-xl border border-rule bg-paper-2 p-4"
+                        className="flex flex-col justify-between gap-4 rounded-card border border-rule bg-paper-2 p-4"
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
@@ -950,7 +953,7 @@ export default function Automation() {
 
             {/* TAB 3: AUTO THRESHOLD RULES */}
             {activeTab === "rules" && (
-              <section className="overflow-hidden rounded-xl border border-rule bg-paper-2">
+              <section className="overflow-hidden rounded-card border border-rule bg-paper-2">
                 {devices.length === 0 ? (
                   <div className="py-14 text-center text-sm text-ink-muted">
                     Chưa có thiết bị nào.
