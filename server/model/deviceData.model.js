@@ -203,6 +203,159 @@ const aggregateHourlyData = async (
     return result;
 };
 
+const aggregateHourlyRange = async (from, to) => {
+  if (!from || !to) {
+    throw new Error("from and to are required");
+  }
+
+  const [result] = await pool.execute(
+    `
+    INSERT INTO device_data_hourly (
+      device_id,
+      hour_start,
+      sample_count,
+      avg_temperature,
+      min_temperature,
+      max_temperature,
+      avg_humidity,
+      min_humidity,
+      max_humidity,
+      avg_soil_adc,
+      min_soil_adc,
+      max_soil_adc,
+      avg_heat_index_c,
+      min_heat_index_c,
+      max_heat_index_c
+    )
+    SELECT
+      aggregated.device_id,
+      aggregated.hour_start,
+      aggregated.new_sample_count,
+      aggregated.new_avg_temperature,
+      aggregated.new_min_temperature,
+      aggregated.new_max_temperature,
+      aggregated.new_avg_humidity,
+      aggregated.new_min_humidity,
+      aggregated.new_max_humidity,
+      aggregated.new_avg_soil_adc,
+      aggregated.new_min_soil_adc,
+      aggregated.new_max_soil_adc,
+      aggregated.new_avg_heat_index_c,
+      aggregated.new_min_heat_index_c,
+      aggregated.new_max_heat_index_c
+    FROM (
+      SELECT
+        device_id,
+        STR_TO_DATE(DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s') AS hour_start,
+        COUNT(*) AS new_sample_count,
+        ROUND(AVG(temperature), 2) AS new_avg_temperature,
+        MIN(temperature) AS new_min_temperature,
+        MAX(temperature) AS new_max_temperature,
+        ROUND(AVG(humidity), 2) AS new_avg_humidity,
+        MIN(humidity) AS new_min_humidity,
+        MAX(humidity) AS new_max_humidity,
+        ROUND(AVG(soil_adc), 2) AS new_avg_soil_adc,
+        MIN(soil_adc) AS new_min_soil_adc,
+        MAX(soil_adc) AS new_max_soil_adc,
+        ROUND(AVG(heat_index_c), 2) AS new_avg_heat_index_c,
+        MIN(heat_index_c) AS new_min_heat_index_c,
+        MAX(heat_index_c) AS new_max_heat_index_c
+      FROM device_data_realtime
+      WHERE created_at >= ?
+        AND created_at < ?
+      GROUP BY
+        device_id,
+        STR_TO_DATE(DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s')
+    ) AS aggregated
+    ON DUPLICATE KEY UPDATE
+      sample_count = aggregated.new_sample_count,
+      avg_temperature = aggregated.new_avg_temperature,
+      min_temperature = aggregated.new_min_temperature,
+      max_temperature = aggregated.new_max_temperature,
+      avg_humidity = aggregated.new_avg_humidity,
+      min_humidity = aggregated.new_min_humidity,
+      max_humidity = aggregated.new_max_humidity,
+      avg_soil_adc = aggregated.new_avg_soil_adc,
+      min_soil_adc = aggregated.new_min_soil_adc,
+      max_soil_adc = aggregated.new_max_soil_adc,
+      avg_heat_index_c = aggregated.new_avg_heat_index_c,
+      min_heat_index_c = aggregated.new_min_heat_index_c,
+      max_heat_index_c = aggregated.new_max_heat_index_c
+    `,
+    [from, to]
+  );
+
+  return result;
+};
+
+const findRealtimeHourlyBuckets = async ({ deviceId, userId, from, to }) => {
+  const [rows] = await pool.execute(
+    `
+    SELECT
+      STR_TO_DATE(DATE_FORMAT(r.created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s') AS time,
+      COUNT(*) AS sample_count,
+      ROUND(AVG(r.temperature), 2) AS avg_temperature,
+      MIN(r.temperature) AS min_temperature,
+      MAX(r.temperature) AS max_temperature,
+      ROUND(AVG(r.humidity), 2) AS avg_humidity,
+      MIN(r.humidity) AS min_humidity,
+      MAX(r.humidity) AS max_humidity,
+      ROUND(AVG(r.soil_adc), 2) AS avg_soil_adc,
+      MIN(r.soil_adc) AS min_soil_adc,
+      MAX(r.soil_adc) AS max_soil_adc,
+      ROUND(AVG(r.heat_index_c), 2) AS avg_heat_index_c,
+      MIN(r.heat_index_c) AS min_heat_index_c,
+      MAX(r.heat_index_c) AS max_heat_index_c
+    FROM device_data_realtime r
+    INNER JOIN devices d ON d.id = r.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE r.device_id = ?
+      AND f.user_id = ?
+      AND r.created_at >= ?
+      AND r.created_at <= ?
+    GROUP BY STR_TO_DATE(DATE_FORMAT(r.created_at, '%Y-%m-%d %H:00:00'), '%Y-%m-%d %H:%i:%s')
+    ORDER BY time ASC
+    `,
+    [deviceId, userId, from, to]
+  );
+
+  return rows;
+};
+
+const findRealtimeDailyBuckets = async ({ deviceId, userId, from, to }) => {
+  const [rows] = await pool.execute(
+    `
+    SELECT
+      DATE(r.created_at) AS time,
+      COUNT(*) AS sample_count,
+      ROUND(AVG(r.temperature), 2) AS avg_temperature,
+      MIN(r.temperature) AS min_temperature,
+      MAX(r.temperature) AS max_temperature,
+      ROUND(AVG(r.humidity), 2) AS avg_humidity,
+      MIN(r.humidity) AS min_humidity,
+      MAX(r.humidity) AS max_humidity,
+      ROUND(AVG(r.soil_adc), 2) AS avg_soil_adc,
+      MIN(r.soil_adc) AS min_soil_adc,
+      MAX(r.soil_adc) AS max_soil_adc,
+      ROUND(AVG(r.heat_index_c), 2) AS avg_heat_index_c,
+      MIN(r.heat_index_c) AS min_heat_index_c,
+      MAX(r.heat_index_c) AS max_heat_index_c
+    FROM device_data_realtime r
+    INNER JOIN devices d ON d.id = r.device_id
+    INNER JOIN fields f ON f.id = d.field_id
+    WHERE r.device_id = ?
+      AND f.user_id = ?
+      AND r.created_at >= ?
+      AND r.created_at <= ?
+    GROUP BY DATE(r.created_at)
+    ORDER BY DATE(r.created_at) ASC
+    `,
+    [deviceId, userId, from, to]
+  );
+
+  return rows;
+};
+
 const findHourlyHistory = async ({
     deviceId,
     userId,
@@ -432,8 +585,11 @@ const cleanupOldHourlyData = async (retentionDays = 90) => {
 module.exports = {
   createRealtimeData,
   aggregateHourlyData,
+  aggregateHourlyRange,
   findHourlyHistory,
   findDailyHistory,
+  findRealtimeHourlyBuckets,
+  findRealtimeDailyBuckets,
   findEnvironmentReportByUserId,
   cleanupOldRealtimeData,
   cleanupOldHourlyData,

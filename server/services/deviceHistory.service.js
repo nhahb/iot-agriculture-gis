@@ -19,9 +19,8 @@ const getRangeConfig = (range) => {
 
   switch (range) {
     case "24h": {
-      const to = startOfHour(now);
-      const from = new Date(to.getTime() - 24 * HOUR_MS);
-      return { interval: "hour", from, to };
+      const from = new Date(startOfHour(now).getTime() - 23 * HOUR_MS);
+      return { interval: "hour", from, to: now };
     }
     case "7d": {
       const from = startOfDay(now);
@@ -36,6 +35,43 @@ const getRangeConfig = (range) => {
     default:
       return null;
   }
+};
+
+const toBucketKey = (value, interval) => {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  if (interval === "day") {
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  const hh = String(d.getHours()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd} ${hh}:00:00`;
+};
+
+const mergeHistoryRows = (hourlyRows, realtimeRows, interval) => {
+  const map = new Map();
+
+  for (const row of hourlyRows) {
+    map.set(toBucketKey(row.time, interval), row);
+  }
+
+  for (const row of realtimeRows) {
+    const key = toBucketKey(row.time, interval);
+    const existing = map.get(key);
+    // Bổ sung các mốc chưa được tổng hợp vào device_data_hourly (hoặc realtime mới hơn có nhiều mẫu hơn)
+    if (
+      !existing ||
+      Number(row.sample_count ?? 0) > Number(existing.sample_count ?? 0)
+    ) {
+      map.set(key, row);
+    }
+  }
+
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, row]) => row);
 };
 
 const toNumberOrNull = (value) => {
@@ -113,20 +149,42 @@ const getDeviceHistoryData = async ({ deviceId, userId, range }) => {
     return null;
   }
 
-  const rows =
+  const [hourlyOrDailyRows, realtimeRows] =
     rangeConfig.interval === "hour"
-      ? await deviceDataModel.findHourlyHistory({
-          deviceId,
-          userId,
-          from: rangeConfig.from,
-          to: rangeConfig.to,
-        })
-      : await deviceDataModel.findDailyHistory({
-          deviceId,
-          userId,
-          from: rangeConfig.from,
-          to: rangeConfig.to,
-        });
+      ? await Promise.all([
+          deviceDataModel.findHourlyHistory({
+            deviceId,
+            userId,
+            from: rangeConfig.from,
+            to: rangeConfig.to,
+          }),
+          deviceDataModel.findRealtimeHourlyBuckets({
+            deviceId,
+            userId,
+            from: rangeConfig.from,
+            to: rangeConfig.to,
+          }),
+        ])
+      : await Promise.all([
+          deviceDataModel.findDailyHistory({
+            deviceId,
+            userId,
+            from: rangeConfig.from,
+            to: rangeConfig.to,
+          }),
+          deviceDataModel.findRealtimeDailyBuckets({
+            deviceId,
+            userId,
+            from: rangeConfig.from,
+            to: rangeConfig.to,
+          }),
+        ]);
+
+  const rows = mergeHistoryRows(
+    hourlyOrDailyRows,
+    realtimeRows,
+    rangeConfig.interval
+  );
 
   const totalSamples = rows.reduce(
     (total, row) => total + Number(row.sample_count ?? 0),

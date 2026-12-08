@@ -66,24 +66,33 @@ const getPreviousHourRange = (
     };
 };
 
-const aggregatePreviousHour = async () => {
-    const {
-        hourStart,
-        hourEnd
-    } = getPreviousHourRange();
+const backfillRecentHours = async (hours = 24) => {
+    const safeHours = Math.min(Math.max(Number(hours) || 24, 1), 168);
+    const hourEnd = new Date();
+    hourEnd.setMinutes(0, 0, 0);
 
-    const result =
-        await deviceDataHistoryModel
-            .aggregateHourlyData(
-                hourStart,
-                hourEnd
-            );
+    const hourStart = new Date(
+        hourEnd.getTime() - safeHours * 60 * 60 * 1000
+    );
+
+    const fromStr = formatMysqlDateTime(hourStart);
+    const toStr = formatMysqlDateTime(hourEnd);
+
+    const result = await deviceDataHistoryModel.aggregateHourlyRange(
+        fromStr,
+        toStr
+    );
 
     return {
-        hourStart,
-        hourEnd,
+        from: fromStr,
+        to: toStr,
         affectedRows: result.affectedRows
     };
+};
+
+const aggregatePreviousHour = async () => {
+    // Tổng hợp 3 giờ hoàn chỉnh gần nhất để tránh sót giờ khi Render Free vừa thức dậy
+    return backfillRecentHours(3);
 };
 
 /**
@@ -113,8 +122,8 @@ const startHistoryAggregationJob = () => {
                 console.log(
                     '[Hourly aggregation] Completed:',
                     {
-                        hourStart: result.hourStart,
-                        hourEnd: result.hourEnd,
+                        from: result.from,
+                        to: result.to,
                         affectedRows:
                             result.affectedRows
                     }
@@ -167,6 +176,16 @@ const startHistoryAggregationJob = () => {
             noOverlap: true
         }
     );
+
+    // Chạy tổng hợp bù 48 giờ gần nhất sau khi server khởi động 10 giây (tránh mất giờ khi Render Free ngủ)
+    setTimeout(async () => {
+        try {
+            const res = await backfillRecentHours(48);
+            console.log('[Hourly backfill] Startup completed:', res);
+        } catch (error) {
+            console.error('[Hourly backfill] Startup failed:', error.message);
+        }
+    }, 10_000);
 
     // Chạy dọn 1 lần sau khi server khởi động 30 giây
     setTimeout(runDatabaseCleanup, 30_000);
