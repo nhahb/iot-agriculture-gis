@@ -25,8 +25,35 @@ exports.fields = async (req, res) => {
   }
 };
 
+const sanitizeOptionalText = (value, maxLen = 80) => {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  return trimmed.length > 0 ? trimmed.slice(0, maxLen) : null;
+};
+
+const parseOptionalPositiveNumber = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
+
 exports.createField = async (req, res) => {
-  const { name, geometry, address } = req.body || {};
+  const {
+    name,
+    geometry,
+    address,
+    cropType,
+    crop_type,
+    cropStage,
+    crop_stage,
+    soilType,
+    soil_type,
+    irrigationType,
+    irrigation_type,
+    areaM2,
+    area_m2,
+    notes,
+  } = req.body || {};
   const trimmedName = typeof name === "string" ? name.trim() : "";
 
   if (trimmedName.length < 2 || trimmedName.length > 80) {
@@ -41,6 +68,15 @@ exports.createField = async (req, res) => {
       .json({ message: "Dữ liệu hình học (Polygon) không hợp lệ" });
   }
 
+  const details = {
+    cropType: sanitizeOptionalText(cropType ?? crop_type, 80),
+    cropStage: sanitizeOptionalText(cropStage ?? crop_stage, 64),
+    soilType: sanitizeOptionalText(soilType ?? soil_type, 64),
+    irrigationType: sanitizeOptionalText(irrigationType ?? irrigation_type, 48),
+    areaM2: parseOptionalPositiveNumber(areaM2 ?? area_m2),
+    notes: sanitizeOptionalText(notes, 1000),
+  };
+
   try {
     const existingFields = await fieldModel.getFieldsByUserId(req.id);
     const { maxFields } = getQuotaLimits(req.role);
@@ -54,7 +90,8 @@ exports.createField = async (req, res) => {
       req.id,
       trimmedName,
       geometry,
-      address ? String(address).trim() : null
+      address ? String(address).trim() : null,
+      details
     );
     return res.status(201).json({
       field: {
@@ -62,6 +99,12 @@ exports.createField = async (req, res) => {
         name: trimmedName,
         geometry,
         address: address ? String(address).trim() : null,
+        crop_type: details.cropType,
+        crop_stage: details.cropStage,
+        soil_type: details.soilType,
+        irrigation_type: details.irrigationType,
+        area_m2: details.areaM2,
+        notes: details.notes,
       },
     });
   } catch (error) {
@@ -92,7 +135,22 @@ exports.deleteField = async (req, res) => {
 
 exports.updateField = async (req, res) => {
   const fieldId = Number(req.params.id);
-  const { name, geometry, address } = req.body || {};
+  const {
+    name,
+    geometry,
+    address,
+    cropType,
+    crop_type,
+    cropStage,
+    crop_stage,
+    soilType,
+    soil_type,
+    irrigationType,
+    irrigation_type,
+    areaM2,
+    area_m2,
+    notes,
+  } = req.body || {};
   const trimmedName = typeof name === "string" ? name.trim() : "";
 
   if (!Number.isInteger(fieldId) || fieldId <= 0) {
@@ -111,13 +169,39 @@ exports.updateField = async (req, res) => {
       .json({ message: "Dữ liệu hình học (Polygon) không hợp lệ" });
   }
 
+  const details = {
+    cropType:
+      cropType !== undefined || crop_type !== undefined
+        ? sanitizeOptionalText(cropType ?? crop_type, 80)
+        : undefined,
+    cropStage:
+      cropStage !== undefined || crop_stage !== undefined
+        ? sanitizeOptionalText(cropStage ?? crop_stage, 64)
+        : undefined,
+    soilType:
+      soilType !== undefined || soil_type !== undefined
+        ? sanitizeOptionalText(soilType ?? soil_type, 64)
+        : undefined,
+    irrigationType:
+      irrigationType !== undefined || irrigation_type !== undefined
+        ? sanitizeOptionalText(irrigationType ?? irrigation_type, 48)
+        : undefined,
+    areaM2:
+      areaM2 !== undefined || area_m2 !== undefined
+        ? parseOptionalPositiveNumber(areaM2 ?? area_m2)
+        : undefined,
+    notes:
+      notes !== undefined ? sanitizeOptionalText(notes, 1000) : undefined,
+  };
+
   try {
     const result = await fieldModel.updateField(
       fieldId,
       req.id,
       trimmedName,
       geometry,
-      address ? String(address).trim() : null
+      address ? String(address).trim() : null,
+      details
     );
 
     if (result.affectedRows === 0) {
@@ -126,17 +210,68 @@ exports.updateField = async (req, res) => {
         .json({ message: "Không tìm thấy khu vực hoặc không có quyền sửa" });
     }
 
+    const outsideDeviceCount = await fieldModel.countDevicesOutsideField(
+      fieldId,
+      req.id
+    );
+
     return res.json({
       field: {
         id: fieldId,
         name: trimmedName,
         geometry,
         address: address ? String(address).trim() : null,
+        crop_type: details.cropType ?? null,
+        crop_stage: details.cropStage ?? null,
+        soil_type: details.soilType ?? null,
+        irrigation_type: details.irrigationType ?? null,
+        area_m2: details.areaM2 ?? null,
+        notes: details.notes ?? null,
       },
+      outsideDeviceCount,
     });
   } catch (error) {
     console.error("Error updating field:", error);
     return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+exports.locatePointInField = async (req, res) => {
+  const { lng, lat, geometry } = req.body || {};
+
+  let pointGeometry = geometry;
+  if (!pointGeometry && lng !== undefined && lat !== undefined) {
+    const numLng = Number(lng);
+    const numLat = Number(lat);
+    if (Number.isFinite(numLng) && Number.isFinite(numLat)) {
+      pointGeometry = {
+        type: "Point",
+        coordinates: [numLng, numLat],
+      };
+    }
+  }
+
+  if (!isValidGeoJSONGeometry(pointGeometry, "Point")) {
+    return res
+      .status(400)
+      .json({ message: "Tọa độ điểm (lng, lat hoặc GeoJSON Point) không hợp lệ" });
+  }
+
+  try {
+    const field = await fieldModel.findContainingFieldByPoint(
+      req.id,
+      pointGeometry
+    );
+
+    return res.status(200).json({
+      inside: Boolean(field),
+      field: field || null,
+    });
+  } catch (error) {
+    console.error("Locate point in field error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể xác định khu vực chứa tọa độ" });
   }
 };
 

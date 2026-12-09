@@ -8,6 +8,12 @@ const {
   readApiLimiter,
 } = require("../middlewares/middlewares");
 
+router.post(
+  "/locate",
+  verifyJWT,
+  readApiLimiter,
+  fieldControllers.locatePointInField
+);
 router.get(
   "/:id/heatmap-timeline",
   verifyJWT,

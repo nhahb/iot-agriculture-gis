@@ -8,6 +8,12 @@ const {
   readApiLimiter,
 } = require("../middlewares/middlewares");
 
+router.post(
+  "/reconcile-fields",
+  verifyJWT,
+  writeApiLimiter,
+  deviceControllers.reconcileDevicesFields
+);
 router.get(
   "/schedules/all",
   verifyJWT,

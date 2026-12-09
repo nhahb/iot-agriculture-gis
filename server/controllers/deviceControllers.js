@@ -44,8 +44,27 @@ const formatDeviceRow = (row) => {
     fieldId: row.field_id,
     field_id: row.field_id,
     fieldName: row.field_name,
+    field_name: row.field_name,
+    fieldCropType: row.field_crop_type || null,
     name: row.name,
     type: row.type ?? "sensor",
+    model: row.model || null,
+    firmwareVersion: row.firmware_version || null,
+    pumpFlowLpm:
+      row.pump_flow_lpm !== null && row.pump_flow_lpm !== undefined
+        ? Number(row.pump_flow_lpm)
+        : null,
+    pumpPowerW:
+      row.pump_power_w !== null && row.pump_power_w !== undefined
+        ? Number(row.pump_power_w)
+        : null,
+    installDate: row.install_date || null,
+    lastSeenAt: row.last_seen_at || null,
+    description: row.description || null,
+    isInsideField:
+      row.is_inside_field !== undefined ? Boolean(row.is_inside_field) : true,
+    detectedFieldId: row.detected_field_id ?? null,
+    detectedFieldName: row.detected_field_name ?? null,
     threshold:
       row.threshold !== null && row.threshold !== undefined
         ? Number(row.threshold)
@@ -133,14 +152,21 @@ exports.getDevice = async (req, res) => {
 };
 
 exports.createDevice = async (req, res) => {
-  const { fieldId, name, type, geometry, deviceCode } = req.body || {};
-  const normalizedFieldId = Number(fieldId);
+  const {
+    fieldId,
+    name,
+    type,
+    geometry,
+    deviceCode,
+    model,
+    firmwareVersion,
+    pumpFlowLpm,
+    pumpPowerW,
+    installDate,
+    description,
+  } = req.body || {};
   const threshold = "30";
   const status = "active";
-
-  if (!Number.isInteger(normalizedFieldId) || normalizedFieldId <= 0) {
-    return res.status(400).json({ message: "fieldId không hợp lệ" });
-  }
 
   const trimmedName = typeof name === "string" ? name.trim() : "";
   if (trimmedName.length < 2 || trimmedName.length > 60) {
@@ -165,14 +191,38 @@ exports.createDevice = async (req, res) => {
   }
 
   try {
-    const ownedField = await fieldModel.findFieldByIdAndUserId(
-      normalizedFieldId,
-      req.id
-    );
-    if (!ownedField) {
-      return res.status(404).json({
-        message: "Không tìm thấy khu vực hoặc không có quyền thêm thiết bị",
-      });
+    let normalizedFieldId = Number(fieldId);
+    let ownedField = null;
+
+    if (Number.isInteger(normalizedFieldId) && normalizedFieldId > 0) {
+      ownedField = await fieldModel.findFieldByIdAndUserId(
+        normalizedFieldId,
+        req.id
+      );
+      if (!ownedField) {
+        return res.status(404).json({
+          message: "Không tìm thấy khu vực hoặc không có quyền thêm thiết bị",
+        });
+      }
+
+      const inside = await fieldModel.isPointInsideField(
+        normalizedFieldId,
+        req.id,
+        geometry
+      );
+      if (!inside) {
+        return res.status(400).json({
+          message: "Tọa độ cảm biến nằm ngoài ranh giới khu vực canh tác đã chọn",
+        });
+      }
+    } else {
+      ownedField = await fieldModel.findContainingFieldByPoint(req.id, geometry);
+      if (!ownedField) {
+        return res.status(400).json({
+          message: "Tọa độ cảm biến không nằm trong bất kỳ khu vực vườn nào của bạn",
+        });
+      }
+      normalizedFieldId = ownedField.id;
     }
 
     const allUserDevices = await deviceModel.findAllDevicesWithLatestData(
@@ -185,21 +235,48 @@ exports.createDevice = async (req, res) => {
       });
     }
 
+    const details = {
+      type: type || "sensor",
+      model: model ? String(model).trim().slice(0, 64) : null,
+      firmwareVersion: firmwareVersion
+        ? String(firmwareVersion).trim().slice(0, 32)
+        : null,
+      pumpFlowLpm:
+        pumpFlowLpm !== undefined && pumpFlowLpm !== null && pumpFlowLpm !== ""
+          ? Number(pumpFlowLpm)
+          : null,
+      pumpPowerW:
+        pumpPowerW !== undefined && pumpPowerW !== null && pumpPowerW !== ""
+          ? Number(pumpPowerW)
+          : null,
+      installDate: installDate || null,
+      description: description ? String(description).trim().slice(0, 255) : null,
+    };
+
     const result = await deviceModel.createDevice(
       normalizedFieldId,
       trimmedName,
       threshold,
       status,
       geometry,
-      normalizedDeviceCode
+      normalizedDeviceCode,
+      details
     );
 
     const createdDevice = {
       id: result.insertId,
       fieldId: normalizedFieldId,
       field_id: normalizedFieldId,
+      fieldName: ownedField.name,
       name: trimmedName,
-      type: type || "sensor",
+      type: details.type,
+      model: details.model,
+      firmwareVersion: details.firmwareVersion,
+      pumpFlowLpm: details.pumpFlowLpm,
+      pumpPowerW: details.pumpPowerW,
+      installDate: details.installDate,
+      description: details.description,
+      isInsideField: true,
       deviceCode: normalizedDeviceCode,
       device_code: normalizedDeviceCode,
       threshold: 30,
@@ -955,5 +1032,23 @@ exports.getReportsOverview = async (req, res) => {
   } catch (error) {
     console.error("Get reports overview error:", error);
     return res.status(500).json({ message: "Không thể tải dữ liệu báo cáo" });
+  }
+};
+
+exports.reconcileDevicesFields = async (req, res) => {
+  try {
+    const report = await deviceModel.reconcileDevicesFields(req.id);
+    return res.status(200).json({
+      message:
+        report.reassigned.length > 0
+          ? `Đã tự động cập nhật vùng vườn cho ${report.reassigned.length} thiết bị`
+          : "Đã hoàn tất đối chiếu tọa độ thiết bị với ranh giới khu vực",
+      ...report,
+    });
+  } catch (error) {
+    console.error("Reconcile devices fields error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể đối chiếu vùng vườn cho thiết bị" });
   }
 };

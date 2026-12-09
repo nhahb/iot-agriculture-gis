@@ -17,8 +17,11 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) NOT NULL,
   name VARCHAR(100) NOT NULL,
   phone VARCHAR(20) NULL,
+  organization VARCHAR(120) NULL,
+  plan ENUM('free', 'pro', 'enterprise') NOT NULL DEFAULT 'free',
   password VARCHAR(255) NOT NULL,
   role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+  last_login_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_email (email)
@@ -39,13 +42,19 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 3. Khu vực canh tác (GeoJSON Polygon)
+-- 3. Khu vực canh tác (GeoJSON Polygon + thông tin nông học)
 CREATE TABLE IF NOT EXISTS fields (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
   name VARCHAR(120) NOT NULL,
   geometry POLYGON NOT NULL,
   address VARCHAR(255) NULL,
+  crop_type VARCHAR(80) NULL,
+  crop_stage VARCHAR(64) NULL,
+  soil_type VARCHAR(64) NULL,
+  irrigation_type VARCHAR(48) NULL,
+  area_m2 DECIMAL(12,2) NULL,
+  notes TEXT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_fields_user (user_id),
@@ -62,8 +71,15 @@ CREATE TABLE IF NOT EXISTS devices (
   name VARCHAR(100) NOT NULL,
   device_code VARCHAR(64) NULL,
   type VARCHAR(32) NOT NULL DEFAULT 'sensor',
+  model VARCHAR(64) NULL,
+  firmware_version VARCHAR(32) NULL,
   threshold DECIMAL(5,2) NOT NULL DEFAULT 30.00,
   irrigation_mode ENUM('auto', 'manual') NOT NULL DEFAULT 'auto',
+  pump_flow_lpm DECIMAL(6,2) NULL,
+  pump_power_w INT NULL,
+  install_date DATE NULL,
+  last_seen_at DATETIME NULL,
+  description VARCHAR(255) NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'offline',
   location POINT NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -154,6 +170,7 @@ CREATE TABLE IF NOT EXISTS pump_logs (
   action ENUM('on', 'off') NOT NULL,
   source VARCHAR(32) NOT NULL DEFAULT 'manual',
   duration_seconds INT NULL,
+  water_liters DECIMAL(10,2) NULL,
   note VARCHAR(255) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_pump_logs_device_time (device_id, created_at),

@@ -36,21 +36,38 @@ const recordPumpEvent = async ({
       }
     }
 
+    let waterLiters = null;
     if (normalizedAction === "off" && latest && latest.action === "on") {
       const elapsedSec = Math.floor(
         (Date.now() - new Date(latest.created_at).getTime()) / 1000
       );
       if (Number.isFinite(elapsedSec) && elapsedSec >= 0) {
         durationSeconds = elapsedSec;
+        const [devRows] = await pool.execute(
+          `SELECT pump_flow_lpm FROM devices WHERE id = ? LIMIT 1`,
+          [deviceId]
+        );
+        const flowLpm = Number(devRows[0]?.pump_flow_lpm);
+        if (Number.isFinite(flowLpm) && flowLpm > 0) {
+          waterLiters = Number(((elapsedSec / 60) * flowLpm).toFixed(2));
+        }
       }
     }
 
     const [result] = await pool.execute(
       `
-      INSERT INTO pump_logs (device_id, user_id, action, source, duration_seconds, note)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO pump_logs (device_id, user_id, action, source, duration_seconds, water_liters, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
-      [deviceId, userId, normalizedAction, source, durationSeconds, note]
+      [
+        deviceId,
+        userId,
+        normalizedAction,
+        source,
+        durationSeconds,
+        waterLiters,
+        note,
+      ]
     );
 
     return {

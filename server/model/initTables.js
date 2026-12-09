@@ -1,15 +1,39 @@
 const pool = require("./db");
 
+const ensureColumn = async (tableName, columnName, columnDefinition) => {
+  const [rows] = await pool.execute(
+    `
+    SELECT 1
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = ?
+      AND COLUMN_NAME = ?
+    LIMIT 1
+    `,
+    [tableName, columnName]
+  );
+
+  if (rows.length === 0) {
+    await pool.execute(
+      `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDefinition}`
+    );
+    return true;
+  }
+
+  return false;
+};
+
 const initExtraTables = async () => {
   try {
     await pool.execute(`
       CREATE TABLE IF NOT EXISTS pump_logs (
-        id INT AUTO_INCREMENT PRIMARY KEY,
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
         device_id INT NOT NULL,
         user_id INT NULL,
         action ENUM('on', 'off') NOT NULL,
         source VARCHAR(32) NOT NULL DEFAULT 'manual',
         duration_seconds INT NULL,
+        water_liters DECIMAL(10,2) NULL,
         note VARCHAR(255) NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_pump_logs_device_time (device_id, created_at)
@@ -32,12 +56,53 @@ const initExtraTables = async () => {
       )
     `);
 
-    console.log("Verified extra tables: pump_logs, irrigation_schedules");
+    // Tự động bổ sung các cột chi tiết mới (an toàn 100%, không mất dữ liệu hiện có)
+    const migrations = [
+      // users: thông tin SaaS
+      ["users", "organization", "VARCHAR(120) NULL"],
+      ["users", "plan", "ENUM('free', 'pro', 'enterprise') NOT NULL DEFAULT 'free'"],
+      ["users", "last_login_at", "DATETIME NULL"],
+      ["users", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+
+      // fields: thông tin nông học & diện tích
+      ["fields", "crop_type", "VARCHAR(80) NULL"],
+      ["fields", "crop_stage", "VARCHAR(64) NULL"],
+      ["fields", "soil_type", "VARCHAR(64) NULL"],
+      ["fields", "irrigation_type", "VARCHAR(48) NULL"],
+      ["fields", "area_m2", "DECIMAL(12,2) NULL"],
+      ["fields", "notes", "TEXT NULL"],
+      ["fields", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+
+      // devices: thông số kỹ thuật, bơm & theo dõi tín hiệu
+      ["devices", "type", "VARCHAR(32) NOT NULL DEFAULT 'sensor'"],
+      ["devices", "model", "VARCHAR(64) NULL"],
+      ["devices", "firmware_version", "VARCHAR(32) NULL"],
+      ["devices", "pump_flow_lpm", "DECIMAL(6,2) NULL"],
+      ["devices", "pump_power_w", "INT NULL"],
+      ["devices", "install_date", "DATE NULL"],
+      ["devices", "last_seen_at", "DATETIME NULL"],
+      ["devices", "description", "VARCHAR(255) NULL"],
+      ["devices", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+
+      // pump_logs: lượng nước tưới ước tính
+      ["pump_logs", "water_liters", "DECIMAL(10,2) NULL"],
+    ];
+
+    let addedCount = 0;
+    for (const [table, column, definition] of migrations) {
+      const added = await ensureColumn(table, column, definition);
+      if (added) addedCount += 1;
+    }
+
+    console.log(
+      `Verified tables & schema migrations (${addedCount} new column(s) added)`
+    );
   } catch (error) {
-    console.error("Failed to initialize extra tables:", error.message);
+    console.error("Failed to initialize extra tables/columns:", error.message);
   }
 };
 
 module.exports = {
+  ensureColumn,
   initExtraTables,
 };

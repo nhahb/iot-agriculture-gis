@@ -249,6 +249,32 @@ const FieldInfoPanel = ({
                 </div>
               </div>
 
+              {(properties.crop_type || properties.soil_type || properties.irrigation_type) && (
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {properties.crop_type && (
+                    <span className="rounded-pill border border-green-rule bg-green-soft px-2 py-0.5 font-medium text-green">
+                      Cây: {properties.crop_type}
+                    </span>
+                  )}
+                  {properties.soil_type && (
+                    <span className="rounded-pill border border-rule bg-paper-2 px-2 py-0.5 text-ink-2">
+                      Đất: {properties.soil_type}
+                    </span>
+                  )}
+                  {properties.irrigation_type && (
+                    <span className="rounded-pill border border-water-rule bg-water-soft px-2 py-0.5 text-water">
+                      {properties.irrigation_type === "nho_giot"
+                        ? "Tưới nhỏ giọt"
+                        : properties.irrigation_type === "phun_suong"
+                          ? "Phun sương"
+                          : properties.irrigation_type === "phun_mua"
+                            ? "Phun mưa"
+                            : "Tưới rãnh"}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Moulded Action Keys */}
               <div className="grid grid-cols-3 gap-1.5">
                 <Button

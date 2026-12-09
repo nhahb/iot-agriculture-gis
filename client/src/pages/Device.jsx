@@ -100,6 +100,7 @@ const Device = () => {
 
   // Action loading states
   const [busyDeviceId, setBusyDeviceId] = useState(null);
+  const [isReconciling, setIsReconciling] = useState(false);
 
   // Inline editing state
   const [editingDeviceId, setEditingDeviceId] = useState(null);
@@ -424,6 +425,27 @@ const Device = () => {
     }
   };
 
+  const handleReconcileFields = async () => {
+    try {
+      setIsReconciling(true);
+      const res = await axiosPrivate.post("/device/reconcile-fields");
+      const { reassigned = [], outsideDevices = [], totalChecked = 0 } = res.data || {};
+      if (reassigned.length > 0) {
+        toast.success(`Đã tự động cập nhật vùng vườn cho ${reassigned.length}/${totalChecked} thiết bị`);
+      } else if (outsideDevices.length > 0) {
+        toast.warning(`Có ${outsideDevices.length} thiết bị đang nằm ngoài ranh giới các khu vườn`);
+      } else {
+        toast.success(`Tất cả ${totalChecked} thiết bị đều nằm đúng trong vùng vườn`);
+      }
+      const reloadRes = await axiosPrivate.get("/device/all");
+      setDevices(reloadRes.data?.devices ?? reloadRes.data ?? []);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Không thể đối chiếu vùng vườn");
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
   const handleConfirmDeleteDevice = async () => {
     if (!deviceToDelete) return;
     try {
@@ -574,6 +596,23 @@ const Device = () => {
             <Sprout className="size-4" />
             Thống kê theo khu vực
           </button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isReconciling || devices.length === 0}
+            onClick={handleReconcileFields}
+            title="Dùng tọa độ GPS đối chiếu lại thiết bị đang thuộc vùng vườn nào"
+            className="furrow-key ml-auto h-8 gap-1.5 px-3 text-xs font-medium hover:bg-paper-3"
+          >
+            {isReconciling ? (
+              <LoaderCircle className="size-3.5 animate-spin" />
+            ) : (
+              <MapPin className="size-3.5 text-signal" />
+            )}
+            Đối chiếu vùng vườn
+          </Button>
         </div>
 
         {/* LOADING */}
@@ -756,6 +795,22 @@ const Device = () => {
                           <p className="num mt-0.5 truncate text-xs text-ink-muted">
                             Mã MQTT: {deviceCode}
                           </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {device.isInsideField === false ? (
+                              <span className="inline-flex items-center gap-1 rounded-pill border border-warn-rule bg-warn-soft px-2 py-0.5 font-medium text-warn">
+                                <MapPin className="size-3" />
+                                Ngoài ranh giới
+                                {device.detectedFieldName
+                                  ? ` (đang ở: ${device.detectedFieldName})`
+                                  : ""}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-pill border border-green-rule bg-green-soft px-2 py-0.5 text-green">
+                                <MapPin className="size-3" />
+                                Trong vùng: {fieldName}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 

@@ -1,6 +1,7 @@
 const {
   findDeviceByDeviceCode,
   updateDeviceStatus,
+  updateDeviceLastSeen,
 } = require("../../model/device.model");
 const { createRealtimeData } = require("../../model/deviceData.model");
 
@@ -103,6 +104,7 @@ const handleTelemetryMessage = async ({ io, topic, messageBuffer }) => {
   if (String(device.status || "").toLowerCase() !== "online") {
     await updateDeviceStatus(device.id, "online");
   }
+  updateDeviceLastSeen(device.id).catch(() => {});
 
   const normalized = normalizeTelemetry({
     payload,

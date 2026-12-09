@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { area as calculateArea } from "@turf/area";
 import { toast } from "sonner";
 import { AlertCircle, Check, LoaderCircle, MapPinned, X } from "lucide-react";
 import { Input } from "../ui/input";
@@ -15,6 +16,9 @@ const FieldCreateDialog = ({
   fieldAddress,
   setFieldAddress,
 }) => {
+  const [cropType, setCropType] = useState("");
+  const [soilType, setSoilType] = useState("");
+  const [irrigationType, setIrrigationType] = useState("");
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -34,6 +38,20 @@ const FieldCreateDialog = ({
       return;
     }
 
+    let computedAreaM2 = null;
+    try {
+      const areaVal = calculateArea({
+        type: "Feature",
+        geometry: pendingFeature.geometry,
+        properties: {},
+      });
+      if (Number.isFinite(areaVal) && areaVal > 0) {
+        computedAreaM2 = Number(areaVal.toFixed(2));
+      }
+    } catch {
+      computedAreaM2 = null;
+    }
+
     try {
       setIsSubmitting(true);
       setErrors({});
@@ -42,16 +60,23 @@ const FieldCreateDialog = ({
         name: validation.data.name,
         geometry: pendingFeature.geometry,
         address: validation.data.address || "",
+        cropType: cropType.trim() || null,
+        soilType: soilType.trim() || null,
+        irrigationType: irrigationType || null,
+        areaM2: computedAreaM2,
       });
 
       setFieldName("");
       setFieldAddress("");
+      setCropType("");
+      setSoilType("");
+      setIrrigationType("");
       drawRef.current?.delete(pendingFeature.id);
       setPendingFeature(null);
       toast.success("Tạo khu vực canh tác thành công");
     } catch (err) {
       console.error(err);
-      toast.error("Tạo khu vực thất bại");
+      toast.error(err.response?.data?.message || "Tạo khu vực thất bại");
     } finally {
       setIsSubmitting(false);
     }
@@ -61,6 +86,9 @@ const FieldCreateDialog = ({
     if (isSubmitting) return;
     setFieldName("");
     setFieldAddress("");
+    setCropType("");
+    setSoilType("");
+    setIrrigationType("");
     setErrors({});
     drawRef.current?.delete(pendingFeature.id);
     setPendingFeature(null);
@@ -122,6 +150,39 @@ const FieldCreateDialog = ({
               placeholder="Địa chỉ hoặc mô tả vị trí"
               className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
             />
+          </div>
+          <div className="space-y-1">
+            <Input
+              type="text"
+              value={cropType}
+              disabled={isSubmitting}
+              onChange={(e) => setCropType(e.target.value)}
+              placeholder="Cây trồng (VD: Cà chua, Rau ăn lá)"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              type="text"
+              value={soilType}
+              disabled={isSubmitting}
+              onChange={(e) => setSoilType(e.target.value)}
+              placeholder="Loại đất"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+            <select
+              value={irrigationType}
+              disabled={isSubmitting}
+              onChange={(e) => setIrrigationType(e.target.value)}
+              className="h-9 rounded-pill border border-rule-strong bg-paper px-2.5 text-xs text-ink"
+            >
+              <option value="">Kiểu tưới</option>
+              <option value="nho_giot">Nhỏ giọt</option>
+              <option value="phun_suong">Phun sương</option>
+              <option value="phun_mua">Phun mưa</option>
+              <option value="tuoi_ranh">Tưới rãnh</option>
+            </select>
           </div>
         </div>
 
