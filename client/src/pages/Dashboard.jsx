@@ -111,7 +111,13 @@ const Dashboard = () => {
       if (!isPointInPolygon(feature)) {
         toast.error("Vị trí thiết bị phải nằm bên trong khu vực đã chọn");
         drawRef.current.delete(feature.id);
-        drawRef.current.changeMode("draw_point");
+        // Mapbox GL Draw tự chuyển về simple_select ngay sau draw.create,
+        // nên phải trì hoãn sang tick tiếp theo để giữ lại chế độ draw_point
+        setTimeout(() => {
+          if (deviceCreateModeRef.current && drawRef.current) {
+            drawRef.current.changeMode("draw_point");
+          }
+        }, 0);
         return;
       }
 
@@ -121,9 +127,13 @@ const Dashboard = () => {
       pendingDeviceDrawIdRef.current = feature.id;
       lastValidDevicePointRef.current = feature;
       setPendingDevicePoint(feature);
-      drawRef.current.changeMode("simple_select", {
-        featureIds: [feature.id],
-      });
+      setTimeout(() => {
+        if (drawRef.current && pendingDeviceDrawIdRef.current === feature.id) {
+          drawRef.current.changeMode("simple_select", {
+            featureIds: [feature.id],
+          });
+        }
+      }, 0);
       toast.success("Đã chọn vị trí thiết bị mới");
     }
   };
@@ -157,9 +167,19 @@ const Dashboard = () => {
         lastValidDevicePointRef.current = restoredFeature;
         setPendingDevicePoint(restoredFeature);
 
-        drawRef.current.changeMode("simple_select", {
-          featureIds: [newId],
-        });
+        setTimeout(() => {
+          if (drawRef.current) {
+            drawRef.current.changeMode("simple_select", {
+              featureIds: [newId],
+            });
+          }
+        }, 0);
+      } else {
+        setTimeout(() => {
+          if (deviceCreateModeRef.current && drawRef.current) {
+            drawRef.current.changeMode("draw_point");
+          }
+        }, 0);
       }
       return;
     }
