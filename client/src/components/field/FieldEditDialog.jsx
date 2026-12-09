@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { area as calculateArea } from "@turf/area";
 import { toast } from "sonner";
 import { AlertCircle, Check, LoaderCircle, Pencil, X } from "lucide-react";
 import { Input } from "../ui/input";
@@ -15,8 +16,21 @@ const FieldEditDialog = ({
   fieldAddress,
   setFieldAddress,
 }) => {
+  const [cropType, setCropType] = useState("");
+  const [soilType, setSoilType] = useState("");
+  const [irrigationType, setIrrigationType] = useState("");
+  const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (editingFeature) {
+      setCropType(editingFeature.cropType || "");
+      setSoilType(editingFeature.soilType || "");
+      setIrrigationType(editingFeature.irrigationType || "");
+      setNotes(editingFeature.notes || "");
+    }
+  }, [editingFeature]);
 
   if (!editingFeature) return null;
 
@@ -40,24 +54,49 @@ const FieldEditDialog = ({
       return;
     }
 
+    let computedAreaM2 = null;
+    try {
+      const areaVal = calculateArea({
+        type: "Feature",
+        geometry: feature.geometry,
+        properties: {},
+      });
+      if (Number.isFinite(areaVal) && areaVal > 0) {
+        computedAreaM2 = Number(areaVal.toFixed(2));
+      }
+    } catch {
+      computedAreaM2 = null;
+    }
+
     try {
       setIsSubmitting(true);
       setErrors({});
 
-      await updateField(editingFeature.fieldId, {
+      const result = await updateField(editingFeature.fieldId, {
         name: validation.data.name,
         geometry: feature.geometry,
         address: validation.data.address || "",
+        cropType: cropType.trim() || null,
+        soilType: soilType.trim() || null,
+        irrigationType: irrigationType || null,
+        areaM2: computedAreaM2,
+        notes: notes.trim() || null,
       });
 
       drawRef.current?.delete(editingFeature.drawFeatureId);
       setEditingFeature(null);
       setFieldName("");
       setFieldAddress("");
-      toast.success("Cập nhật khu vực thành công");
+      if (result?.outsideDeviceCount > 0) {
+        toast.warning(
+          `Đã cập nhật khu vực (lưu ý: có ${result.outsideDeviceCount} thiết bị nằm ngoài ranh giới mới)`
+        );
+      } else {
+        toast.success("Cập nhật khu vực thành công");
+      }
     } catch (err) {
       console.error(err);
-      toast.error("Cập nhật khu vực thất bại");
+      toast.error(err.response?.data?.message || "Cập nhật khu vực thất bại");
     } finally {
       setIsSubmitting(false);
     }
@@ -122,6 +161,50 @@ const FieldEditDialog = ({
               disabled={isSubmitting}
               onChange={(e) => setFieldAddress(e.target.value)}
               placeholder="Địa chỉ"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+          </div>
+          <div className="space-y-1">
+            <Input
+              type="text"
+              value={cropType}
+              disabled={isSubmitting}
+              onChange={(e) => setCropType(e.target.value)}
+              placeholder="Cây trồng (VD: Cà chua, Lúa)"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              type="text"
+              value={soilType}
+              disabled={isSubmitting}
+              onChange={(e) => setSoilType(e.target.value)}
+              placeholder="Loại đất"
+              className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
+            />
+            <select
+              value={irrigationType}
+              disabled={isSubmitting}
+              onChange={(e) => setIrrigationType(e.target.value)}
+              className="h-9 rounded-pill border border-rule-strong bg-paper px-2.5 text-xs text-ink"
+            >
+              <option value="">Kiểu tưới</option>
+              <option value="nho_giot">Nhỏ giọt</option>
+              <option value="phun_suong">Phun sương</option>
+              <option value="phun_mua">Phun mưa</option>
+              <option value="tuoi_ranh">Tưới rãnh</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <Input
+              type="text"
+              value={notes}
+              disabled={isSubmitting}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Ghi chú canh tác (tùy chọn)"
               className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
             />
           </div>

@@ -24,9 +24,11 @@ import {
   X,
   AlertCircle,
   CalendarClock,
+  Download,
   History,
   Timer,
   Upload,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import useAxiosPrivate from "@/hooks/useAxiosPrivate";
@@ -110,8 +112,19 @@ const Device = () => {
   const [editName, setEditName] = useState("");
   const [editCode, setEditCode] = useState("");
   const [editThreshold, setEditThreshold] = useState("30");
+  const [editModel, setEditModel] = useState("");
+  const [editPumpFlow, setEditPumpFlow] = useState("");
+  const [editPumpPower, setEditPumpPower] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editLat, setEditLat] = useState("");
+  const [editLng, setEditLng] = useState("");
   const [editErrors, setEditErrors] = useState({});
   const [deviceToDelete, setDeviceToDelete] = useState(null);
+
+  // Bulk selection state
+  const [selectedDeviceIds, setSelectedDeviceIds] = useState([]);
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
 
   // Safety timer selection per device & automation dialog
   const [timerMinutesByDevice, setTimerMinutesByDevice] = useState({});
@@ -373,6 +386,26 @@ const Device = () => {
     setEditName(device.name || "");
     setEditCode(device.deviceCode ?? device.device_code ?? "");
     setEditThreshold(String(device.threshold ?? 30));
+    setEditModel(device.model || "");
+    setEditPumpFlow(
+      device.pumpFlowLpm !== null && device.pumpFlowLpm !== undefined
+        ? String(device.pumpFlowLpm)
+        : ""
+    );
+    setEditPumpPower(
+      device.pumpPowerW !== null && device.pumpPowerW !== undefined
+        ? String(device.pumpPowerW)
+        : ""
+    );
+    setEditDescription(device.description || "");
+    const coords = device.geometry?.coordinates || device.location?.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2) {
+      setEditLng(Number(coords[0]).toFixed(6));
+      setEditLat(Number(coords[1]).toFixed(6));
+    } else {
+      setEditLng("");
+      setEditLat("");
+    }
     setEditErrors({});
   };
 
@@ -389,6 +422,23 @@ const Device = () => {
     }
 
     const parsedThreshold = validation.data.threshold;
+    let nextGeometry = undefined;
+    if (editLat.trim() !== "" && editLng.trim() !== "") {
+      const latNum = Number(editLat.trim().replace(",", "."));
+      const lngNum = Number(editLng.trim().replace(",", "."));
+      if (
+        !Number.isFinite(latNum) ||
+        !Number.isFinite(lngNum) ||
+        latNum < -90 ||
+        latNum > 90 ||
+        lngNum < -180 ||
+        lngNum > 180
+      ) {
+        setEditErrors({ location: "Tọa độ Lat/Lng không hợp lệ" });
+        return;
+      }
+      nextGeometry = { type: "Point", coordinates: [lngNum, latNum] };
+    }
 
     try {
       setBusyDeviceId(device.id);
@@ -397,6 +447,11 @@ const Device = () => {
         name: validation.data.name,
         deviceCode: validation.data.deviceCode || "",
         threshold: parsedThreshold,
+        model: editModel.trim() || null,
+        pumpFlowLpm: editPumpFlow.trim() !== "" ? Number(editPumpFlow) : null,
+        pumpPowerW: editPumpPower.trim() !== "" ? Number(editPumpPower) : null,
+        description: editDescription.trim() || null,
+        ...(nextGeometry ? { geometry: nextGeometry } : {}),
       });
 
       const updated = response.data?.device || {};
@@ -412,6 +467,19 @@ const Device = () => {
                 device_code:
                   updated.device_code ?? (validation.data.deviceCode || ""),
                 threshold: parsedThreshold,
+                model: editModel.trim() || null,
+                pumpFlowLpm:
+                  editPumpFlow.trim() !== "" ? Number(editPumpFlow) : null,
+                pumpPowerW:
+                  editPumpPower.trim() !== "" ? Number(editPumpPower) : null,
+                description: editDescription.trim() || null,
+                ...(nextGeometry
+                  ? {
+                      geometry: nextGeometry,
+                      location: nextGeometry,
+                      isInsideField: true,
+                    }
+                  : {}),
               }
             : item
         )
@@ -425,6 +493,103 @@ const Device = () => {
       );
     } finally {
       setBusyDeviceId(null);
+    }
+  };
+
+  const handleExportDevicesCsv = () => {
+    if (devices.length === 0) {
+      toast.info("Chưa có thiết bị nào để xuất CSV");
+      return;
+    }
+
+    const escapeCsv = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      [
+        "name",
+        "device_code",
+        "type",
+        "field_name",
+        "lat",
+        "lng",
+        "threshold",
+        "mode",
+        "status",
+        "model",
+        "pump_flow_lpm",
+        "pump_power_w",
+        "description",
+      ],
+      ...devices.map((d) => {
+        const coords = d.geometry?.coordinates || d.location?.coordinates || [];
+        return [
+          d.name || "",
+          d.deviceCode ?? d.device_code ?? "",
+          d.type || "sensor",
+          d.fieldName ?? d.field_name ?? "",
+          coords[1] ?? "",
+          coords[0] ?? "",
+          d.threshold ?? 30,
+          d.irrigation_mode || "auto",
+          d.status || "offline",
+          d.model || "",
+          d.pumpFlowLpm ?? "",
+          d.pumpPowerW ?? "",
+          d.description || "",
+        ];
+      }),
+    ];
+
+    const csvContent =
+      "\uFEFF" + rows.map((r) => r.map(escapeCsv).join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `danh-sach-thiet-bi-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Đã xuất ${devices.length} thiết bị ra file CSV`);
+  };
+
+  const toggleSelectDevice = (deviceId) => {
+    setSelectedDeviceIds((prev) =>
+      prev.includes(deviceId)
+        ? prev.filter((id) => id !== deviceId)
+        : [...prev, deviceId]
+    );
+  };
+
+  const handleBulkAction = async (action) => {
+    if (selectedDeviceIds.length === 0) return;
+    try {
+      setIsBulkBusy(true);
+      const res = await axiosPrivate.post("/device/batch-action", {
+        deviceIds: selectedDeviceIds,
+        action,
+      });
+      toast.success(res.data?.message || "Đã thực hiện thao tác hàng loạt");
+
+      if (action === "delete") {
+        const idSet = new Set(selectedDeviceIds);
+        setDevices((prev) => prev.filter((d) => !idSet.has(d.id)));
+        setSelectedDeviceIds([]);
+        setConfirmBulkDeleteOpen(false);
+      } else {
+        const nextMode = action === "mode_auto" ? "auto" : "manual";
+        const idSet = new Set(selectedDeviceIds);
+        setDevices((prev) =>
+          prev.map((d) =>
+            idSet.has(d.id) ? { ...d, irrigation_mode: nextMode } : d
+          )
+        );
+        setSelectedDeviceIds([]);
+      }
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Thao tác hàng loạt thất bại"
+      );
+    } finally {
+      setIsBulkBusy(false);
     }
   };
 
@@ -615,6 +780,18 @@ const Device = () => {
               type="button"
               size="sm"
               variant="outline"
+              disabled={devices.length === 0}
+              onClick={handleExportDevicesCsv}
+              className="furrow-key h-8 gap-1.5 px-3 text-xs font-medium hover:bg-paper-3"
+            >
+              <Download className="size-3.5" />
+              Xuất CSV
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
               disabled={isReconciling || devices.length === 0}
               onClick={handleReconcileFields}
               title="Dùng tọa độ GPS đối chiếu lại thiết bị đang thuộc vùng vườn nào"
@@ -629,6 +806,72 @@ const Device = () => {
             </Button>
           </div>
         </div>
+
+        {/* Bulk Action Toolbar */}
+        {viewTab === "list" && selectedDeviceIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-ink bg-paper-2 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-ink">
+                Đã chọn{" "}
+                <span className="num font-semibold text-signal">
+                  {selectedDeviceIds.length}
+                </span>{" "}
+                thiết bị
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedDeviceIds(filteredDevices.map((d) => d.id))
+                }
+                className="text-ink-muted underline hover:text-ink"
+              >
+                Chọn tất cả ({filteredDevices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDeviceIds([])}
+                className="text-ink-muted underline hover:text-ink"
+              >
+                Bỏ chọn
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBulkBusy}
+                onClick={() => handleBulkAction("mode_auto")}
+                className="furrow-key h-7 gap-1 px-2.5 text-xs"
+              >
+                <Zap className="size-3 text-green" />
+                Chuyển Tự động
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBulkBusy}
+                onClick={() => handleBulkAction("mode_manual")}
+                className="furrow-key h-7 gap-1 px-2.5 text-xs"
+              >
+                Chuyển Thủ công
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBulkBusy}
+                onClick={() => setConfirmBulkDeleteOpen(true)}
+                className="h-7 gap-1 rounded-pill border border-error-rule bg-error-soft px-2.5 text-xs font-medium text-error hover:opacity-90"
+              >
+                <Trash2 className="size-3" />
+                Xóa đã chọn
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* LOADING */}
         {isLoading ? (
@@ -798,7 +1041,14 @@ const Device = () => {
                 >
                   <CardHeader className="border-b border-rule p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedDeviceIds.includes(device.id)}
+                          onChange={() => toggleSelectDevice(device.id)}
+                          aria-label={`Chọn ${device.name}`}
+                          className="size-4 shrink-0 cursor-pointer accent-signal"
+                        />
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-pill bg-paper-3 text-ink">
                           <Cpu className="size-4.5" />
                         </div>
@@ -961,6 +1211,91 @@ const Device = () => {
                             )}
                           </div>
                         </div>
+
+                        {/* Extended Specs & Coordinates */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Model thiết bị
+                            </label>
+                            <Input
+                              value={editModel}
+                              placeholder="ESP32-DevKit-V1"
+                              onChange={(e) => setEditModel(e.target.value)}
+                              className="h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Lưu lượng bơm (L/phút)
+                            </label>
+                            <Input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              value={editPumpFlow}
+                              placeholder="VD: 15"
+                              onChange={(e) => setEditPumpFlow(e.target.value)}
+                              className="num h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Công suất bơm (W)
+                            </label>
+                            <Input
+                              type="number"
+                              min="0"
+                              value={editPumpPower}
+                              placeholder="VD: 370"
+                              onChange={(e) => setEditPumpPower(e.target.value)}
+                              className="num h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Ghi chú lắp đặt
+                            </label>
+                            <Input
+                              value={editDescription}
+                              placeholder="Đầu luống 1..."
+                              onChange={(e) => setEditDescription(e.target.value)}
+                              className="h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Vĩ độ (Lat)
+                            </label>
+                            <Input
+                              value={editLat}
+                              onChange={(e) => setEditLat(e.target.value)}
+                              className="num h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-ink-2">
+                              Kinh độ (Lng)
+                            </label>
+                            <Input
+                              value={editLng}
+                              onChange={(e) => setEditLng(e.target.value)}
+                              className="num h-8 rounded-pill border-rule-strong bg-paper-2 text-xs text-ink"
+                            />
+                          </div>
+                        </div>
+                        {editErrors.location && (
+                          <p className="flex items-center gap-1 text-xs text-error">
+                            <AlertCircle className="size-3" />
+                            {editErrors.location}
+                          </p>
+                        )}
 
                         <div className="flex gap-2 pt-1">
                           <Button
@@ -1236,6 +1571,16 @@ const Device = () => {
         onConfirm={handleConfirmDeleteDevice}
         onCancel={() => setDeviceToDelete(null)}
       />
+      <ConfirmDialog
+        open={confirmBulkDeleteOpen}
+        title="Xóa hàng loạt thiết bị"
+        description={`Bạn có chắc muốn xóa ${selectedDeviceIds.length} thiết bị đã chọn? Toàn bộ lịch sử và lịch tưới liên quan sẽ bị xóa.`}
+        confirmLabel={`Xóa ${selectedDeviceIds.length} thiết bị`}
+        isLoading={isBulkBusy}
+        onConfirm={() => handleBulkAction("delete")}
+        onCancel={() => setConfirmBulkDeleteOpen(false)}
+      />
+
       <DeviceImportDialog
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}

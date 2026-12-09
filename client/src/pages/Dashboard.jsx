@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
 import * as turf from "@turf/turf";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { History, Radio } from "lucide-react";
+import { Crosshair, History, Layers, Radio } from "lucide-react";
 import { toast } from "sonner";
 
 import useMap from "@/hooks/useMap";
@@ -64,6 +64,9 @@ const Dashboard = () => {
   const [timelineIndex, setTimelineIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [basemapMode, setBasemapMode] = useState("satellite");
+  const [mapStatusFilter, setMapStatusFilter] = useState("all");
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
 
   const axiosPrivate = useAxiosPrivate();
   const { setNotifications } = useNotificationContext();
@@ -337,13 +340,24 @@ const Dashboard = () => {
     loadDevices();
   }, [selectedField]);
 
+  const filteredMapDevices = useMemo(() => {
+    if (mapStatusFilter === "all") return devices;
+    return devices.filter((dev) => {
+      const st = String(dev.status || "offline").toLowerCase();
+      if (mapStatusFilter === "online") return st === "online" || st === "active";
+      if (mapStatusFilter === "offline") return st === "offline" || st === "inactive";
+      if (mapStatusFilter === "alert") return st === "warning" || st === "critical";
+      return true;
+    });
+  }, [devices, mapStatusFilter]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     const syncDevices = () => {
       mapLoadedRef.current = true;
-      updateDeviceLayers(map, devices);
+      updateDeviceLayers(map, filteredMapDevices);
     };
 
     if (mapLoadedRef.current || map.loaded() || map.isStyleLoaded()) {
@@ -355,7 +369,77 @@ const Dashboard = () => {
     return () => {
       map.off("load", syncDevices);
     };
-  }, [selectedField, devices]);
+  }, [selectedField, filteredMapDevices]);
+
+  // Chuyển nền bản đồ Vệ tinh <-> Đường phố OSM không làm mất layer GIS/Draw
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyBasemap = () => {
+      const sourceId = "osm-streets-basemap";
+      const layerId = "osm-streets-layer";
+
+      if (basemapMode === "streets") {
+        if (!map.getSource(sourceId)) {
+          map.addSource(sourceId, {
+            type: "raster",
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "© OpenStreetMap contributors",
+          });
+        }
+        if (!map.getLayer(layerId)) {
+          const beforeId = map.getLayer("fields-layer")
+            ? "fields-layer"
+            : map.getLayer("devices-layer")
+              ? "devices-layer"
+              : undefined;
+          map.addLayer(
+            {
+              id: layerId,
+              type: "raster",
+              source: sourceId,
+            },
+            beforeId
+          );
+        }
+        map.setLayoutProperty(layerId, "visibility", "visible");
+      } else if (map.getLayer(layerId)) {
+        map.setLayoutProperty(layerId, "visibility", "none");
+      }
+    };
+
+    if (mapLoadedRef.current || map.loaded() || map.isStyleLoaded()) {
+      applyBasemap();
+    } else {
+      map.once("load", applyBasemap);
+    }
+  }, [basemapMode]);
+
+  const handleLocateMyPosition = () => {
+    if (!navigator.geolocation) {
+      toast.error("Trình duyệt không hỗ trợ định vị GPS");
+      return;
+    }
+    setIsLocatingUser(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsLocatingUser(false);
+        mapRef.current?.flyTo({
+          center: [pos.coords.longitude, pos.coords.latitude],
+          zoom: 17,
+          duration: 900,
+        });
+        toast.success("Đã di chuyển tới vị trí hiện tại của bạn");
+      },
+      () => {
+        setIsLocatingUser(false);
+        toast.error("Không thể lấy tọa độ GPS (hãy cấp quyền vị trí)");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const fetchHeatmapTimeline = useCallback(
     async (fieldId) => {
@@ -830,6 +914,60 @@ const Dashboard = () => {
           )}
         </div>
       )}
+
+      {/* Map Utility Controls: Basemap Toggle + GPS Locate + Marker Filter */}
+      <div className="pointer-events-auto absolute bottom-32 right-3 z-20 flex flex-col items-end gap-2 md:bottom-20 md:right-4">
+        {selectedField && devices.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 rounded-pill border border-rule-strong bg-paper/95 p-1 text-[11px] shadow-md backdrop-blur">
+            {[
+              { key: "all", label: "Tất cả", dot: "bg-ink" },
+              { key: "online", label: "Online", dot: "bg-green" },
+              { key: "alert", label: "Cảnh báo", dot: "bg-warn" },
+              { key: "offline", label: "Offline", dot: "bg-ink-muted" },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setMapStatusFilter(item.key)}
+                className={`inline-flex items-center gap-1 rounded-pill px-2 py-0.5 font-medium transition-colors ${
+                  mapStatusFilter === item.key
+                    ? "bg-ink text-paper-2"
+                    : "text-ink-2 hover:bg-paper-3"
+                }`}
+              >
+                <span className={`size-1.5 rounded-full ${item.dot}`} />
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              setBasemapMode((m) => (m === "satellite" ? "streets" : "satellite"))
+            }
+            title="Chuyển nền bản đồ Vệ tinh / Đường phố"
+            className="furrow-key inline-flex h-9 items-center gap-1.5 bg-paper/95 px-3 text-xs font-medium text-ink shadow-md backdrop-blur hover:bg-paper-3"
+          >
+            <Layers className="size-3.5 text-signal" />
+            {basemapMode === "satellite" ? "Đường phố" : "Vệ tinh"}
+          </button>
+
+          <button
+            type="button"
+            disabled={isLocatingUser}
+            onClick={handleLocateMyPosition}
+            title="Đi tới vị trí GPS hiện tại của tôi"
+            className="furrow-key flex size-9 items-center justify-center bg-paper/95 text-ink shadow-md backdrop-blur hover:bg-paper-3 disabled:opacity-50"
+          >
+            <Crosshair
+              className={`size-4 text-signal ${isLocatingUser ? "animate-spin" : ""}`}
+            />
+          </button>
+        </div>
+      </div>
 
       {/* Bottom Collapsible Device Dock */}
       {selectedField && !selectedDevice && (

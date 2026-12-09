@@ -15,6 +15,12 @@ router.post(
   deviceControllers.batchCreateDevices
 );
 router.post(
+  "/batch-action",
+  verifyJWT,
+  writeApiLimiter,
+  deviceControllers.batchDeviceAction
+);
+router.post(
   "/reconcile-fields",
   verifyJWT,
   writeApiLimiter,

@@ -525,7 +525,18 @@ exports.updateThreshold = async (req, res) => {
 
 exports.updateDevice = async (req, res) => {
   const deviceId = Number(req.params.deviceId);
-  const { name, deviceCode, threshold, status, geometry } = req.body || {};
+  const {
+    name,
+    deviceCode,
+    threshold,
+    status,
+    geometry,
+    model,
+    firmwareVersion,
+    pumpFlowLpm,
+    pumpPowerW,
+    description,
+  } = req.body || {};
 
   if (!Number.isInteger(deviceId) || deviceId <= 0) {
     return res.status(400).json({ message: "deviceId không hợp lệ" });
@@ -576,6 +587,19 @@ exports.updateDevice = async (req, res) => {
       return res.status(404).json({ message: "Không tìm thấy thiết bị" });
     }
 
+    if (geometry) {
+      const inside = await fieldModel.isPointInsideField(
+        existing.field_id,
+        req.id,
+        geometry
+      );
+      if (!inside) {
+        return res.status(400).json({
+          message: "Tọa độ mới nằm ngoài ranh giới khu vực canh tác của thiết bị",
+        });
+      }
+    }
+
     await deviceModel.updateDevice(deviceId, req.id, {
       name: name ? String(name).trim() : null,
       deviceCode:
@@ -583,6 +607,23 @@ exports.updateDevice = async (req, res) => {
       threshold: threshold !== undefined ? Number(threshold) : null,
       status: status ?? null,
       geometry: geometry ?? null,
+      model: model !== undefined ? String(model || "").trim().slice(0, 64) || null : null,
+      firmwareVersion:
+        firmwareVersion !== undefined
+          ? String(firmwareVersion || "").trim().slice(0, 32) || null
+          : null,
+      pumpFlowLpm:
+        pumpFlowLpm !== undefined && pumpFlowLpm !== "" && pumpFlowLpm !== null
+          ? Number(pumpFlowLpm)
+          : null,
+      pumpPowerW:
+        pumpPowerW !== undefined && pumpPowerW !== "" && pumpPowerW !== null
+          ? Number(pumpPowerW)
+          : null,
+      description:
+        description !== undefined
+          ? String(description || "").trim().slice(0, 255) || null
+          : null,
     });
 
     const updated = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
@@ -1307,5 +1348,74 @@ exports.batchCreateDevices = async (req, res) => {
     return res
       .status(500)
       .json({ message: "Không thể thêm hàng loạt thiết bị" });
+  }
+};
+
+exports.batchDeviceAction = async (req, res) => {
+  const { deviceIds, action } = req.body || {};
+
+  if (!Array.isArray(deviceIds) || deviceIds.length === 0) {
+    return res
+      .status(400)
+      .json({ message: "Vui lòng chọn ít nhất 1 thiết bị" });
+  }
+
+  if (!["delete", "mode_auto", "mode_manual"].includes(action)) {
+    return res.status(400).json({
+      message: "Hành động không hợp lệ (delete, mode_auto, mode_manual)",
+    });
+  }
+
+  const normalizedIds = Array.from(
+    new Set(
+      deviceIds
+        .map((id) => Number(id))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    )
+  ).slice(0, 50);
+
+  if (normalizedIds.length === 0) {
+    return res.status(400).json({ message: "Danh sách deviceIds không hợp lệ" });
+  }
+
+  try {
+    const allUserDevices = await deviceModel.findAllDevicesWithLatestData(
+      req.id
+    );
+    const ownedMap = new Map(allUserDevices.map((d) => [Number(d.id), d]));
+
+    let affectedCount = 0;
+
+    for (const id of normalizedIds) {
+      const dev = ownedMap.get(id);
+      if (!dev) continue;
+
+      if (action === "delete") {
+        const result = await deviceModel.deleteDevice(id, req.id);
+        if (result.affectedRows > 0) affectedCount += 1;
+      } else {
+        const nextMode = action === "mode_auto" ? "auto" : "manual";
+        await deviceModel.updateDeviceMode(id, nextMode);
+        if (dev.device_code) {
+          publishModeCommand(dev.device_code, nextMode).catch(() => {});
+        }
+        affectedCount += 1;
+      }
+    }
+
+    return res.status(200).json({
+      message:
+        action === "delete"
+          ? `Đã xóa ${affectedCount} thiết bị`
+          : `Đã chuyển ${affectedCount} thiết bị sang ${
+              action === "mode_auto" ? "Tự động" : "Thủ công"
+            }`,
+      affectedCount,
+    });
+  } catch (error) {
+    console.error("Batch device action error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể thực hiện thao tác hàng loạt" });
   }
 };

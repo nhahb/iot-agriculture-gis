@@ -80,6 +80,7 @@ const Users = () => {
   });
 
   const [isLoading, setIsLoading] = useState(true);
+  const [quota, setQuota] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileErrors, setProfileErrors] = useState({});
@@ -98,9 +99,16 @@ const Users = () => {
     const fetchAccountData = async () => {
       try {
         setIsLoading(true);
-        const response = await axiosPrivate.get("/user/account");
+        const [response, quotaRes] = await Promise.all([
+          axiosPrivate.get("/user/account"),
+          axiosPrivate.get("/user/quota").catch(() => null),
+        ]);
 
         if (!isMounted) return;
+
+        if (quotaRes?.data) {
+          setQuota(quotaRes.data);
+        }
 
         if (response.data?.user) {
           setUser({
@@ -244,6 +252,79 @@ const Users = () => {
             </div>
           </div>
         ) : (
+          <div className="space-y-6">
+            {/* SaaS Account Quota Bar */}
+            {quota && (
+              <Card className="furrow-sheet text-ink shadow-none">
+                <CardContent className="p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Shield className="size-4 text-signal" />
+                      <span className="font-display text-sm font-semibold text-ink">
+                        Hạn mức tài khoản
+                      </span>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="border-signal/40 bg-paper text-xs font-medium uppercase text-signal"
+                    >
+                      Gói {quota.plan || "free"}
+                    </Badge>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-ink-muted">Khu vực canh tác</span>
+                        <span className="num font-semibold text-ink">
+                          {quota.fields?.used ?? 0} / {quota.fields?.max ?? 10}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-paper-3">
+                        <div
+                          className="h-full rounded-full bg-green transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                ((quota.fields?.used ?? 0) /
+                                  Math.max(1, quota.fields?.max ?? 10)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-ink-muted">Thiết bị IoT</span>
+                        <span className="num font-semibold text-ink">
+                          {quota.devices?.used ?? 0} / {quota.devices?.max ?? 20}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-paper-3">
+                        <div
+                          className="h-full rounded-full bg-signal transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                ((quota.devices?.used ?? 0) /
+                                  Math.max(1, quota.devices?.max ?? 20)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.05fr_1fr]">
             {/* Left Column: Account & Security Forms */}
             <div className="space-y-6">
@@ -722,6 +803,7 @@ const Users = () => {
                 </Card>
               </div>
             </div>
+          </div>
           </div>
         )}
       </div>

@@ -1,5 +1,8 @@
 const bcrypt = require("bcrypt");
 const userModel = require("../model/user.model");
+const fieldModel = require("../model/field.model");
+const deviceModel = require("../model/device.model");
+const { getQuotaLimits } = require("../config/env");
 const {
   isValidEmail,
   isValidPhone,
@@ -128,5 +131,33 @@ exports.changePassword = async (req, res) => {
     return res.status(500).json({
       message: "Không thể đổi mật khẩu",
     });
+  }
+};
+
+exports.quota = async (req, res) => {
+  try {
+    const [fields, devices, user] = await Promise.all([
+      fieldModel.getFieldsByUserId(req.id),
+      deviceModel.findAllDevicesWithLatestData(req.id),
+      userModel.findById(req.id),
+    ]);
+    const limits = getQuotaLimits(req.role);
+
+    return res.json({
+      plan: user?.plan || "free",
+      role: req.role || "user",
+      fields: {
+        used: fields.length,
+        max: limits.maxFields,
+      },
+      devices: {
+        used: devices.length,
+        max: limits.maxDevices,
+      },
+      maxSchedulesPerDevice: limits.maxSchedulesPerDevice,
+    });
+  } catch (error) {
+    console.error("Error fetching user quota:", error);
+    return res.status(500).json({ message: "Không thể tải hạn mức tài khoản" });
   }
 };

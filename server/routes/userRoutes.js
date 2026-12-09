@@ -17,6 +17,7 @@ const passwordLimiter = createUserRateLimiter({
 
 router.get("/account", verifyJWT, userControllers.account);
 router.get("/summary", verifyJWT, userControllers.summary);
+router.get("/quota", verifyJWT, userControllers.quota);
 router.post("/account", verifyJWT, writeApiLimiter, userControllers.updateAccount);
 router.put("/account", verifyJWT, writeApiLimiter, userControllers.updateAccount);
 router.patch(

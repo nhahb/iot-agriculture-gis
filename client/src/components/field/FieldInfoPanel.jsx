@@ -153,6 +153,10 @@ const FieldInfoPanel = ({
     setEditingFeature({
       fieldId: feature.properties?.id,
       drawFeatureId,
+      cropType: feature.properties?.crop_type || "",
+      soilType: feature.properties?.soil_type || "",
+      irrigationType: feature.properties?.irrigation_type || "",
+      notes: feature.properties?.notes || "",
     });
   };
 
