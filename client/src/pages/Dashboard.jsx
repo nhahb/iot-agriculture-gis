@@ -457,6 +457,56 @@ const Dashboard = () => {
     heatmapAlgorithm,
   ]);
 
+  const handleSelectManualDeviceCoordinates = (lng, lat) => {
+    if (!selectedFieldRef.current || !drawRef.current) {
+      toast.error("Vui lòng chọn một khu vực trước khi đặt thiết bị");
+      return false;
+    }
+
+    const pointFeature = {
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "Point",
+        coordinates: [lng, lat],
+      },
+    };
+
+    if (!isPointInPolygon(pointFeature)) {
+      toast.error("Tọa độ nhập vào nằm ngoài ranh giới khu vực đã chọn");
+      return false;
+    }
+
+    if (pendingDeviceDrawIdRef.current) {
+      drawRef.current.delete(pendingDeviceDrawIdRef.current);
+    }
+
+    const newIds = drawRef.current.add(pointFeature);
+    const newId = newIds[0];
+    const placedFeature = {
+      ...pointFeature,
+      id: newId,
+    };
+
+    pendingDeviceDrawIdRef.current = newId;
+    lastValidDevicePointRef.current = placedFeature;
+    setPendingDevicePoint(placedFeature);
+
+    drawRef.current.changeMode("simple_select", {
+      featureIds: [newId],
+    });
+
+    if (mapRef.current) {
+      mapRef.current.easeTo({
+        center: [lng, lat],
+        duration: 500,
+      });
+    }
+
+    toast.success("Đã ghim vị trí thiết bị theo tọa độ");
+    return true;
+  };
+
   const handleSaveDevice = async () => {
     if (isCreatingDevice) return;
     if (!selectedField) {
@@ -609,6 +659,7 @@ const Dashboard = () => {
               setDeviceType={setDeviceType}
               pendingDevicePoint={pendingDevicePoint}
               isSubmitting={isCreatingDevice}
+              onSelectCoordinates={handleSelectManualDeviceCoordinates}
               onSave={handleSaveDevice}
               onCancel={handleCancelCreateDevice}
             />

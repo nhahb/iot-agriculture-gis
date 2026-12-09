@@ -1,5 +1,13 @@
-import { useState } from "react";
-import { AlertCircle, Check, Cpu, LoaderCircle, MapPin, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  Check,
+  Cpu,
+  Crosshair,
+  LoaderCircle,
+  MapPin,
+  X,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { deviceCreateSchema, validateWithSchema } from "@/lib/validations";
@@ -13,10 +21,96 @@ const DeviceCreatePanel = ({
   setDeviceType,
   pendingDevicePoint,
   isSubmitting = false,
+  onSelectCoordinates,
   onSave,
   onCancel,
 }) => {
   const [errors, setErrors] = useState({});
+  const [latInput, setLatInput] = useState("");
+  const [lngInput, setLngInput] = useState("");
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+
+  // Đồng bộ 2 ô nhập tọa độ mỗi khi người dùng chấm/kéo điểm trên bản đồ
+  useEffect(() => {
+    const coords = pendingDevicePoint?.geometry?.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2) {
+      setLngInput(Number(coords[0]).toFixed(6));
+      setLatInput(Number(coords[1]).toFixed(6));
+      setErrors((prev) => (prev.location ? { ...prev, location: "" } : prev));
+    } else {
+      setLngInput("");
+      setLatInput("");
+    }
+  }, [pendingDevicePoint]);
+
+  const applyManualCoordinates = (rawLng, rawLat) => {
+    const lng = Number(String(rawLng ?? "").trim().replace(",", "."));
+    const lat = Number(String(rawLat ?? "").trim().replace(",", "."));
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      setErrors((prev) => ({
+        ...prev,
+        location: "Tọa độ không hợp lệ (Vĩ độ: -90..90, Kinh độ: -180..180)",
+      }));
+      return;
+    }
+
+    const ok = onSelectCoordinates?.(lng, lat);
+    if (ok) {
+      setErrors((prev) => ({ ...prev, location: "" }));
+    }
+  };
+
+  // Hỗ trợ dán nhanh cặp "lat, lng" (copy từ Google Maps) vào ô Vĩ độ
+  const handleLatChange = (value) => {
+    if (value.includes(",")) {
+      const parts = value.split(",").map((s) => s.trim());
+      if (parts.length >= 2 && Number.isFinite(Number(parts[0])) && Number.isFinite(Number(parts[1]))) {
+        setLatInput(parts[0]);
+        setLngInput(parts[1]);
+        applyManualCoordinates(parts[1], parts[0]);
+        return;
+      }
+    }
+    setLatInput(value);
+  };
+
+  const handleUseCurrentGps = () => {
+    if (!navigator.geolocation) {
+      setErrors((prev) => ({
+        ...prev,
+        location: "Trình duyệt không hỗ trợ định vị GPS",
+      }));
+      return;
+    }
+
+    setIsLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsLocatingGps(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLatInput(String(lat));
+        setLngInput(String(lng));
+        applyManualCoordinates(lng, lat);
+      },
+      () => {
+        setIsLocatingGps(false);
+        setErrors((prev) => ({
+          ...prev,
+          location: "Không thể lấy vị trí GPS từ thiết bị",
+        }));
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleSubmit = (e) => {
     e?.preventDefault();
@@ -147,38 +241,102 @@ const DeviceCreatePanel = ({
           </select>
         </div>
 
-        {/* Location */}
-        <div className="rounded-pill border border-rule bg-paper p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-ink-2">
-            <MapPin className="size-3.5 text-green" />
-            Tọa độ lắp đặt
-          </p>
-
-          {pendingDevicePoint ? (
-            <div className="space-y-1 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-ink-muted">Kinh độ (Lng)</span>
-                <span className="num truncate font-medium text-ink">
-                  {Number(pendingDevicePoint.geometry.coordinates[0]).toFixed(6)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-ink-muted">Vĩ độ (Lat)</span>
-                <span className="num truncate font-medium text-ink">
-                  {Number(pendingDevicePoint.geometry.coordinates[1]).toFixed(6)}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <p className="text-xs leading-5 text-warn">
-              Nhấp chuột vào một điểm bên trong khu vực trên bản đồ.
+        {/* Location (click on map OR type/paste coordinates) */}
+        <div className="space-y-2.5 rounded-card border border-rule bg-paper p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
+              <MapPin className="size-3.5 text-green" />
+              Tọa độ lắp đặt
             </p>
-          )}
+            <button
+              type="button"
+              disabled={isSubmitting || isLocatingGps}
+              onClick={handleUseCurrentGps}
+              title="Lấy tọa độ GPS hiện tại của điện thoại/máy tính"
+              className="inline-flex items-center gap-1 rounded-pill border border-rule bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-2 transition-colors hover:bg-paper-3 hover:text-ink disabled:opacity-50"
+            >
+              {isLocatingGps ? (
+                <LoaderCircle className="size-3 animate-spin" />
+              ) : (
+                <Crosshair className="size-3 text-signal" />
+              )}
+              GPS
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label
+                htmlFor="device-lat"
+                className="block text-[11px] text-ink-muted"
+              >
+                Vĩ độ (Lat)
+              </label>
+              <Input
+                id="device-lat"
+                type="text"
+                inputMode="decimal"
+                value={latInput}
+                disabled={isSubmitting}
+                onChange={(e) => handleLatChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyManualCoordinates(lngInput, latInput);
+                  }
+                }}
+                placeholder="VD: 21.028511"
+                className="num h-8 rounded-pill border-rule-strong bg-paper-2 px-2.5 text-xs text-ink"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="device-lng"
+                className="block text-[11px] text-ink-muted"
+              >
+                Kinh độ (Lng)
+              </label>
+              <Input
+                id="device-lng"
+                type="text"
+                inputMode="decimal"
+                value={lngInput}
+                disabled={isSubmitting}
+                onChange={(e) => setLngInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyManualCoordinates(lngInput, latInput);
+                  }
+                }}
+                placeholder="VD: 105.854165"
+                className="num h-8 rounded-pill border-rule-strong bg-paper-2 px-2.5 text-xs text-ink"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] leading-4 text-ink-muted">
+              {pendingDevicePoint
+                ? "Đã ghim trên bản đồ (có thể kéo hoặc nhập lại)."
+                : "Chấm trên bản đồ hoặc nhập Lat, Lng rồi bấm Áp dụng."}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmitting || !latInput.trim() || !lngInput.trim()}
+              onClick={() => applyManualCoordinates(lngInput, latInput)}
+              className="furrow-key h-7 shrink-0 px-2.5 text-[11px] font-medium hover:bg-paper-3"
+            >
+              Áp dụng
+            </Button>
+          </div>
 
           {errors.location && (
-            <p className="mt-1.5 flex items-center gap-1 text-xs text-error">
-              <AlertCircle className="size-3" />
+            <p className="flex items-center gap-1 text-xs text-error">
+              <AlertCircle className="size-3 shrink-0" />
               {errors.location}
             </p>
           )}
