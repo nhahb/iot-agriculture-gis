@@ -26,6 +26,7 @@ import {
   CalendarClock,
   History,
   Timer,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import useAxiosPrivate from "@/hooks/useAxiosPrivate";
@@ -33,6 +34,7 @@ import useAuth from "@/hooks/useAuth";
 import socket from "@/api/socket";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import DeviceAutomationDialog from "@/components/device/DeviceAutomationDialog";
+import DeviceImportDialog from "@/components/device/DeviceImportDialog";
 import {
   convertSoilAdcToPercent,
   MAX_SOIL_THRESHOLD,
@@ -101,6 +103,7 @@ const Device = () => {
   // Action loading states
   const [busyDeviceId, setBusyDeviceId] = useState(null);
   const [isReconciling, setIsReconciling] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Inline editing state
   const [editingDeviceId, setEditingDeviceId] = useState(null);
@@ -597,22 +600,34 @@ const Device = () => {
             Thống kê theo khu vực
           </button>
 
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={isReconciling || devices.length === 0}
-            onClick={handleReconcileFields}
-            title="Dùng tọa độ GPS đối chiếu lại thiết bị đang thuộc vùng vườn nào"
-            className="furrow-key ml-auto h-8 gap-1.5 px-3 text-xs font-medium hover:bg-paper-3"
-          >
-            {isReconciling ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <MapPin className="size-3.5 text-signal" />
-            )}
-            Đối chiếu vùng vườn
-          </Button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setImportModalOpen(true)}
+              className="furrow-key-primary h-8 gap-1.5 px-3 text-xs font-medium"
+            >
+              <Upload className="size-3.5" />
+              Nhập CSV
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isReconciling || devices.length === 0}
+              onClick={handleReconcileFields}
+              title="Dùng tọa độ GPS đối chiếu lại thiết bị đang thuộc vùng vườn nào"
+              className="furrow-key h-8 gap-1.5 px-3 text-xs font-medium hover:bg-paper-3"
+            >
+              {isReconciling ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <MapPin className="size-3.5 text-signal" />
+              )}
+              Đối chiếu vùng vườn
+            </Button>
+          </div>
         </div>
 
         {/* LOADING */}
@@ -1220,6 +1235,16 @@ const Device = () => {
         )}
         onConfirm={handleConfirmDeleteDevice}
         onCancel={() => setDeviceToDelete(null)}
+      />
+      <DeviceImportDialog
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImported={async () => {
+          try {
+            const res = await axiosPrivate.get("/device/all");
+            setDevices(res.data?.devices ?? res.data ?? []);
+          } catch {}
+        }}
       />
     </main>
   );

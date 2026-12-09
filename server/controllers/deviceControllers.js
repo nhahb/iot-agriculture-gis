@@ -1052,3 +1052,260 @@ exports.reconcileDevicesFields = async (req, res) => {
       .json({ message: "Không thể đối chiếu vùng vườn cho thiết bị" });
   }
 };
+
+exports.batchCreateDevices = async (req, res) => {
+  const { devices: rawDevices, fieldId: defaultFieldId, dryRun = false } =
+    req.body || {};
+
+  if (!Array.isArray(rawDevices) || rawDevices.length === 0) {
+    return res
+      .status(400)
+      .json({ message: "Danh sách thiết bị không được để trống" });
+  }
+
+  if (rawDevices.length > 50) {
+    return res
+      .status(400)
+      .json({ message: "Mỗi lần nhập hàng loạt tối đa 50 thiết bị" });
+  }
+
+  try {
+    const allUserDevices = await deviceModel.findAllDevicesWithLatestData(
+      req.id
+    );
+    const { maxDevices } = getQuotaLimits(req.role);
+    const remainingQuota = Math.max(0, maxDevices - allUserDevices.length);
+
+    // Tập mã MQTT đã tồn tại trong toàn bộ DB để báo lỗi trùng ngay từ bước preview
+    const existingCodes = new Set(
+      allUserDevices
+        .map((d) => (d.device_code ? String(d.device_code).toLowerCase() : null))
+        .filter(Boolean)
+    );
+    const seenBatchCodes = new Set();
+
+    const parsedDefaultFieldId = Number(defaultFieldId);
+    let cachedDefaultField = null;
+    if (Number.isInteger(parsedDefaultFieldId) && parsedDefaultFieldId > 0) {
+      cachedDefaultField = await fieldModel.findFieldByIdAndUserId(
+        parsedDefaultFieldId,
+        req.id
+      );
+    }
+
+    const results = [];
+    const validEntries = [];
+
+    for (let index = 0; index < rawDevices.length; index++) {
+      const item = rawDevices[index] || {};
+      const rowNumber = index + 1;
+      const trimmedName = typeof item.name === "string" ? item.name.trim() : "";
+
+      let pointGeometry = item.geometry;
+      if (!pointGeometry && item.lng !== undefined && item.lat !== undefined) {
+        const lng = Number(item.lng);
+        const lat = Number(item.lat);
+        if (Number.isFinite(lng) && Number.isFinite(lat)) {
+          pointGeometry = { type: "Point", coordinates: [lng, lat] };
+        }
+      }
+
+      const rawCode = item.deviceCode ?? item.device_code;
+      const normalizedCode =
+        rawCode && String(rawCode).trim() ? String(rawCode).trim() : null;
+
+      let errorMsg = null;
+
+      if (trimmedName.length < 2 || trimmedName.length > 60) {
+        errorMsg = "Tên thiết bị phải từ 2 đến 60 ký tự";
+      } else if (!isValidGeoJSONGeometry(pointGeometry, "Point")) {
+        errorMsg = "Tọa độ (Lat/Lng) không hợp lệ";
+      } else if (normalizedCode && !isValidDeviceCode(normalizedCode)) {
+        errorMsg = "Mã MQTT chỉ được chứa chữ, số, dấu (-) hoặc (_)";
+      } else if (normalizedCode) {
+        const codeKey = normalizedCode.toLowerCase();
+        if (existingCodes.has(codeKey)) {
+          errorMsg = `Mã MQTT "${normalizedCode}" đã tồn tại`;
+        } else if (seenBatchCodes.has(codeKey)) {
+          errorMsg = `Mã MQTT "${normalizedCode}" bị trùng trong danh sách nhập`;
+        } else {
+          seenBatchCodes.add(codeKey);
+        }
+      }
+
+      let targetField = null;
+      if (!errorMsg) {
+        const itemFieldId = Number(item.fieldId ?? item.field_id);
+        if (Number.isInteger(itemFieldId) && itemFieldId > 0) {
+          targetField = await fieldModel.findFieldByIdAndUserId(
+            itemFieldId,
+            req.id
+          );
+          if (!targetField) {
+            errorMsg = "Không tìm thấy khu vực canh tác";
+          } else {
+            const inside = await fieldModel.isPointInsideField(
+              targetField.id,
+              req.id,
+              pointGeometry
+            );
+            if (!inside) {
+              errorMsg = `Tọa độ nằm ngoài ranh giới "${targetField.name}"`;
+            }
+          }
+        } else if (cachedDefaultField) {
+          const inside = await fieldModel.isPointInsideField(
+            cachedDefaultField.id,
+            req.id,
+            pointGeometry
+          );
+          if (inside) {
+            targetField = cachedDefaultField;
+          } else {
+            errorMsg = `Tọa độ nằm ngoài ranh giới "${cachedDefaultField.name}"`;
+          }
+        } else {
+          targetField = await fieldModel.findContainingFieldByPoint(
+            req.id,
+            pointGeometry
+          );
+          if (!targetField) {
+            errorMsg = "Tọa độ không nằm trong bất kỳ khu vực vườn nào của bạn";
+          }
+        }
+      }
+
+      const rawThreshold =
+        item.threshold !== undefined &&
+        item.threshold !== null &&
+        item.threshold !== ""
+          ? Number(item.threshold)
+          : 30;
+      const thresholdVal =
+        Number.isFinite(rawThreshold) &&
+        rawThreshold >= 0 &&
+        rawThreshold <= MAX_SOIL_THRESHOLD
+          ? rawThreshold
+          : 30;
+
+      const entry = {
+        rowNumber,
+        name: trimmedName,
+        deviceCode: normalizedCode,
+        type: item.type ? String(item.type).trim().slice(0, 32) : "sensor",
+        threshold: thresholdVal,
+        geometry: pointGeometry,
+        fieldId: targetField?.id || null,
+        fieldName: targetField?.name || null,
+        model: item.model ? String(item.model).trim().slice(0, 64) : null,
+        pumpFlowLpm:
+          item.pumpFlowLpm !== undefined &&
+          item.pumpFlowLpm !== null &&
+          item.pumpFlowLpm !== ""
+            ? Number(item.pumpFlowLpm)
+            : item.pump_flow_lpm !== undefined &&
+                item.pump_flow_lpm !== null &&
+                item.pump_flow_lpm !== ""
+              ? Number(item.pump_flow_lpm)
+              : null,
+        description: item.description
+          ? String(item.description).trim().slice(0, 255)
+          : null,
+        valid: !errorMsg,
+        error: errorMsg,
+      };
+
+      results.push(entry);
+      if (entry.valid) {
+        validEntries.push(entry);
+      }
+    }
+
+    const quotaExceeded = validEntries.length > remainingQuota;
+
+    if (dryRun) {
+      return res.status(200).json({
+        dryRun: true,
+        total: rawDevices.length,
+        validCount: validEntries.length,
+        invalidCount: rawDevices.length - validEntries.length,
+        remainingQuota,
+        maxDevices,
+        quotaExceeded,
+        results,
+      });
+    }
+
+    if (validEntries.length === 0) {
+      return res.status(400).json({
+        message: "Không có thiết bị hợp lệ nào để lưu",
+        results,
+      });
+    }
+
+    if (quotaExceeded) {
+      return res.status(403).json({
+        message: `Vượt quá giới hạn tài khoản: chỉ còn thêm được ${remainingQuota}/${maxDevices} thiết bị`,
+        remainingQuota,
+        maxDevices,
+        results,
+      });
+    }
+
+    const created = [];
+    const failed = [];
+
+    for (const entry of validEntries) {
+      try {
+        const resInsert = await deviceModel.createDevice(
+          entry.fieldId,
+          entry.name,
+          String(entry.threshold),
+          "offline",
+          entry.geometry,
+          entry.deviceCode,
+          {
+            type: entry.type,
+            model: entry.model,
+            pumpFlowLpm: Number.isFinite(entry.pumpFlowLpm)
+              ? entry.pumpFlowLpm
+              : null,
+            description: entry.description,
+          }
+        );
+
+        created.push({
+          id: resInsert.insertId,
+          name: entry.name,
+          deviceCode: entry.deviceCode,
+          fieldId: entry.fieldId,
+          fieldName: entry.fieldName,
+        });
+      } catch (err) {
+        failed.push({
+          rowNumber: entry.rowNumber,
+          name: entry.name,
+          error:
+            err?.code === "ER_DUP_ENTRY"
+              ? `Mã MQTT "${entry.deviceCode}" đã tồn tại trong hệ thống`
+              : err.message || "Lỗi lưu thiết bị",
+        });
+      }
+    }
+
+    return res.status(201).json({
+      message: `Đã thêm thành công ${created.length} thiết bị${
+        failed.length > 0 ? ` (${failed.length} lỗi)` : ""
+      }`,
+      createdCount: created.length,
+      failedCount: failed.length,
+      created,
+      failed,
+    });
+  } catch (error) {
+    console.error("Batch create devices error:", error);
+    return res
+      .status(500)
+      .json({ message: "Không thể thêm hàng loạt thiết bị" });
+  }
+};

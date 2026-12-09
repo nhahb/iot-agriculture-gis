@@ -34,7 +34,9 @@ const Dashboard = () => {
   const isEditingRef = useRef(false);
   const selectedFieldRef = useRef(null);
   const deviceCreateModeRef = useRef(false);
+  const batchPlaceModeRef = useRef(false);
   const pendingDeviceDrawIdRef = useRef(null);
+  const pendingBatchDrawIdsRef = useRef([]);
   const lastValidDevicePointRef = useRef(null);
   const devicesRef = useRef([]);
 
@@ -43,6 +45,8 @@ const Dashboard = () => {
   const [selectedField, setSelectedField] = useState(null);
   const [selectedDevice, setSelectedDevice] = useState(null);
   const [deviceCreateMode, setDeviceCreateMode] = useState(false);
+  const [batchPlaceMode, setBatchPlaceMode] = useState(false);
+  const [pendingDevicePoints, setPendingDevicePoints] = useState([]);
   const [isCreatingDevice, setIsCreatingDevice] = useState(false);
   const [pendingDevicePoint, setPendingDevicePoint] = useState(null);
   const [deviceName, setDeviceName] = useState("");
@@ -115,6 +119,23 @@ const Dashboard = () => {
         // nên phải trì hoãn sang tick tiếp theo để giữ lại chế độ draw_point
         setTimeout(() => {
           if (deviceCreateModeRef.current && drawRef.current) {
+            drawRef.current.changeMode("draw_point");
+          }
+        }, 0);
+        return;
+      }
+
+      if (batchPlaceModeRef.current) {
+        pendingBatchDrawIdsRef.current = [
+          ...pendingBatchDrawIdsRef.current,
+          feature.id,
+        ];
+        setPendingDevicePoints((prev) => [
+          ...prev,
+          { drawId: feature.id, geometry: feature.geometry },
+        ]);
+        setTimeout(() => {
+          if (deviceCreateModeRef.current && batchPlaceModeRef.current && drawRef.current) {
             drawRef.current.changeMode("draw_point");
           }
         }, 0);
@@ -241,6 +262,10 @@ const Dashboard = () => {
   useEffect(() => {
     deviceCreateModeRef.current = deviceCreateMode;
   }, [deviceCreateMode]);
+
+  useEffect(() => {
+    batchPlaceModeRef.current = batchPlaceMode;
+  }, [batchPlaceMode]);
 
   useEffect(() => {
     devicesRef.current = devices;
@@ -546,10 +571,106 @@ const Dashboard = () => {
     }
   };
 
+  const handleToggleBatchPlaceMode = (nextBatchMode) => {
+    if (nextBatchMode === batchPlaceMode) return;
+
+    // Dọn các điểm tạm của chế độ cũ
+    if (pendingDeviceDrawIdRef.current) {
+      drawRef.current?.delete(pendingDeviceDrawIdRef.current);
+      pendingDeviceDrawIdRef.current = null;
+    }
+    for (const id of pendingBatchDrawIdsRef.current) {
+      drawRef.current?.delete(id);
+    }
+    pendingBatchDrawIdsRef.current = [];
+    lastValidDevicePointRef.current = null;
+    setPendingDevicePoint(null);
+    setPendingDevicePoints([]);
+    setBatchPlaceMode(nextBatchMode);
+
+    if (drawRef.current) {
+      drawRef.current.changeMode("draw_point");
+    }
+  };
+
+  const handleRemoveBatchPoint = (drawId) => {
+    drawRef.current?.delete(drawId);
+    pendingBatchDrawIdsRef.current = pendingBatchDrawIdsRef.current.filter(
+      (id) => id !== drawId
+    );
+    setPendingDevicePoints((prev) => prev.filter((pt) => pt.drawId !== drawId));
+    if (drawRef.current && deviceCreateModeRef.current) {
+      drawRef.current.changeMode("draw_point");
+    }
+  };
+
+  const handleClearBatchPoints = () => {
+    for (const id of pendingBatchDrawIdsRef.current) {
+      drawRef.current?.delete(id);
+    }
+    pendingBatchDrawIdsRef.current = [];
+    setPendingDevicePoints([]);
+    if (drawRef.current && deviceCreateModeRef.current) {
+      drawRef.current.changeMode("draw_point");
+    }
+  };
+
+  const handleSaveBatchDevices = async ({
+    namePrefix,
+    codePrefix,
+    startIndex,
+    type,
+  }) => {
+    if (isCreatingDevice || !selectedField || pendingDevicePoints.length === 0) {
+      return;
+    }
+
+    const payloadDevices = pendingDevicePoints.map((pt, idx) => {
+      const seq = String(startIndex + idx).padStart(2, "0");
+      return {
+        name: `${namePrefix} ${seq}`,
+        deviceCode: codePrefix ? `${codePrefix}${seq}` : undefined,
+        type,
+        geometry: pt.geometry,
+      };
+    });
+
+    try {
+      setIsCreatingDevice(true);
+      const res = await axiosPrivate.post("/device/batch", {
+        fieldId: selectedField.properties.id,
+        devices: payloadDevices,
+      });
+
+      toast.success(
+        res.data?.message || `Đã thêm ${payloadDevices.length} thiết bị`
+      );
+
+      for (const id of pendingBatchDrawIdsRef.current) {
+        drawRef.current?.delete(id);
+      }
+      pendingBatchDrawIdsRef.current = [];
+      setPendingDevicePoints([]);
+      setBatchPlaceMode(false);
+      setDeviceCreateMode(false);
+      drawRef.current?.changeMode("simple_select");
+      await fetchDevices(selectedField.properties.id);
+    } catch (err) {
+      console.error(err);
+      toast.error(
+        err.response?.data?.message || "Thêm hàng loạt thiết bị thất bại"
+      );
+    } finally {
+      setIsCreatingDevice(false);
+    }
+  };
+
   const handleCancelCreateDevice = () => {
     if (isCreatingDevice) return;
     setDeviceCreateMode(false);
+    setBatchPlaceMode(false);
     setPendingDevicePoint(null);
+    setPendingDevicePoints([]);
     setDeviceName("");
     setDeviceCode("");
     setDeviceType("sensor");
@@ -557,6 +678,10 @@ const Dashboard = () => {
       drawRef.current.delete(pendingDeviceDrawIdRef.current);
       pendingDeviceDrawIdRef.current = null;
     }
+    for (const id of pendingBatchDrawIdsRef.current) {
+      drawRef.current?.delete(id);
+    }
+    pendingBatchDrawIdsRef.current = [];
     lastValidDevicePointRef.current = null;
     if (drawRef.current) {
       drawRef.current.changeMode("simple_select");
@@ -658,6 +783,12 @@ const Dashboard = () => {
               deviceType={deviceType}
               setDeviceType={setDeviceType}
               pendingDevicePoint={pendingDevicePoint}
+              batchPlaceMode={batchPlaceMode}
+              setBatchPlaceMode={handleToggleBatchPlaceMode}
+              pendingDevicePoints={pendingDevicePoints}
+              onRemoveBatchPoint={handleRemoveBatchPoint}
+              onClearBatchPoints={handleClearBatchPoints}
+              onSaveBatch={handleSaveBatchDevices}
               isSubmitting={isCreatingDevice}
               onSelectCoordinates={handleSelectManualDeviceCoordinates}
               onSave={handleSaveDevice}

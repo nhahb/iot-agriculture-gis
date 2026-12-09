@@ -9,6 +9,12 @@ const {
 } = require("../middlewares/middlewares");
 
 router.post(
+  "/batch",
+  verifyJWT,
+  writeApiLimiter,
+  deviceControllers.batchCreateDevices
+);
+router.post(
   "/reconcile-fields",
   verifyJWT,
   writeApiLimiter,
