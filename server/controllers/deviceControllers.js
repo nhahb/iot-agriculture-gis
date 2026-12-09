@@ -20,6 +20,7 @@ const {
   isValidDeviceCode,
   isValidGeoJSONGeometry,
 } = require("../middlewares/validators");
+const { getQuotaLimits } = require("../config/env");
 
 const parseGeometry = (rawLocation) => {
   if (!rawLocation) return null;
@@ -171,6 +172,16 @@ exports.createDevice = async (req, res) => {
     if (!ownedField) {
       return res.status(404).json({
         message: "Không tìm thấy khu vực hoặc không có quyền thêm thiết bị",
+      });
+    }
+
+    const allUserDevices = await deviceModel.findAllDevicesWithLatestData(
+      req.id
+    );
+    const { maxDevices } = getQuotaLimits(req.role);
+    if (allUserDevices.length >= maxDevices) {
+      return res.status(403).json({
+        message: `Bạn đã đạt giới hạn tối đa ${maxDevices} thiết bị IoT`,
       });
     }
 
@@ -647,6 +658,16 @@ exports.createSchedule = async (req, res) => {
     const device = await deviceModel.findDeviceByIdAndUserId(deviceId, req.id);
     if (!device) {
       return res.status(404).json({ message: "Không tìm thấy thiết bị" });
+    }
+
+    const existingSchedules = await scheduleModel.findSchedulesByDeviceId(
+      deviceId
+    );
+    const { maxSchedulesPerDevice } = getQuotaLimits(req.role);
+    if (existingSchedules.length >= maxSchedulesPerDevice) {
+      return res.status(403).json({
+        message: `Mỗi thiết bị chỉ hỗ trợ tối đa ${maxSchedulesPerDevice} lịch tưới`,
+      });
     }
 
     const schedule = await scheduleModel.createSchedule({

@@ -2,6 +2,7 @@ const {
   findLatestNotification,
   createNotification,
 } = require("../model/notification.model");
+const { sendTelegramAlert } = require("./telegram.service");
 
 const EVENT_TYPES = [
   "soil_moisture_low",
@@ -110,6 +111,16 @@ const saveNotificationIfChanged = async ({
   });
 
   emitNotification(io, device, notification);
+
+  if (severity === "warning" || severity === "critical") {
+    sendTelegramAlert({
+      key: `${type}:${device.id}:${currentValue}`,
+      severity,
+      title,
+      message,
+      deviceName: device.name || device.device_code,
+    }).catch(() => {});
+  }
 
   return notification;
 };

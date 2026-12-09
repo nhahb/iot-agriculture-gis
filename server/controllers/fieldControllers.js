@@ -13,6 +13,7 @@ const {
   cancelAutoOff,
 } = require("../services/irrigationControl.service");
 const { isValidGeoJSONGeometry } = require("../middlewares/validators");
+const { getQuotaLimits } = require("../config/env");
 
 exports.fields = async (req, res) => {
   try {
@@ -41,6 +42,14 @@ exports.createField = async (req, res) => {
   }
 
   try {
+    const existingFields = await fieldModel.getFieldsByUserId(req.id);
+    const { maxFields } = getQuotaLimits(req.role);
+    if (existingFields.length >= maxFields) {
+      return res.status(403).json({
+        message: `Bạn đã đạt giới hạn tối đa ${maxFields} khu vực canh tác`,
+      });
+    }
+
     const result = await fieldModel.createField(
       req.id,
       trimmedName,

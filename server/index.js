@@ -2,21 +2,41 @@ require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
+const compression = require("compression");
 const cookieParser = require("cookie-parser");
 const http = require("http");
 const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
 
+const { validateEnv } = require("./config/env");
+const {
+  logger,
+  requestLoggerMiddleware,
+  notFoundHandler,
+  errorHandler,
+} = require("./utils/logger");
 const route = require("./routes/index");
 const { connectMqtt, getMqttClient } = require("./mqtt/mqttClient");
 const pool = require("./model/db");
 const fieldModel = require("./model/field.model");
 const startHistoryAggregationJob = require("./jobs/historyAggregation");
+const { startDeviceWatchdogJob } = require("./jobs/deviceWatchdog");
 const { initExtraTables } = require("./model/initTables");
 const {
   startIrrigationScheduleJob,
 } = require("./services/irrigationControl.service");
 const { securityHeaders } = require("./middlewares/middlewares");
+
+const envCheck = validateEnv();
+if (!envCheck.ok) {
+  logger.error("Missing required environment variables", {
+    missing: envCheck.missing,
+  });
+  process.exit(1);
+}
+for (const warning of envCheck.warnings) {
+  logger.warn(warning);
+}
 
 const app = express();
 app.disable("x-powered-by");
@@ -42,6 +62,8 @@ const corsOptions = {
 // ================= MIDDLEWARE =================
 
 app.use(securityHeaders);
+app.use(requestLoggerMiddleware);
+app.use(compression());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
@@ -75,6 +97,9 @@ app.get("/health", async (req, res) => {
 // ================= ROUTES =================
 
 route(app);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 // ================= SOCKET.IO =================
 
@@ -163,8 +188,48 @@ connectMqtt(io);
 // ================= START SERVER =================
 
 server.listen(PORT, async () => {
-  console.log(`Server is running on port ${PORT}`);
+  logger.info("Server started", {
+    port: PORT,
+    env: process.env.NODE_ENV || "development",
+  });
   await initExtraTables();
   startHistoryAggregationJob();
   startIrrigationScheduleJob(io);
+  startDeviceWatchdogJob(io);
 });
+
+// ================= GRACEFUL SHUTDOWN =================
+
+let isShuttingDown = false;
+const gracefulShutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  logger.info("Graceful shutdown initiated", { signal });
+
+  const forceExitTimer = setTimeout(() => {
+    logger.error("Graceful shutdown timed out, forcing exit");
+    process.exit(1);
+  }, 10_000);
+  forceExitTimer.unref();
+
+  try {
+    await new Promise((resolve) => server.close(resolve));
+    io.close();
+
+    const mqttClient = getMqttClient();
+    if (mqttClient) {
+      await new Promise((resolve) => mqttClient.end(false, {}, resolve));
+    }
+
+    await pool.end();
+    logger.info("All connections closed cleanly");
+    process.exit(0);
+  } catch (err) {
+    logger.error("Error during graceful shutdown", { error: err.message });
+    process.exit(1);
+  }
+};
+
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));

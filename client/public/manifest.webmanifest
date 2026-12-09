@@ -1,0 +1,18 @@
+{
+  "name": "AgriMonitor — Nông nghiệp Thông minh IoT",
+  "short_name": "AgriMonitor",
+  "description": "Giám sát bản đồ GIS, cảm biến môi trường và điều khiển tưới tiêu IoT theo thời gian thực.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#ea580c",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
