@@ -1,3 +1,4 @@
+const bcrypt = require("bcrypt");
 const pool = require("./db");
 
 const ensureColumn = async (tableName, columnName, columnDefinition) => {
@@ -97,12 +98,69 @@ const initExtraTables = async () => {
     console.log(
       `Verified tables & schema migrations (${addedCount} new column(s) added)`
     );
+
+    await bootstrapAdminAccount();
   } catch (error) {
     console.error("Failed to initialize extra tables/columns:", error.message);
+  }
+};
+
+const bootstrapAdminAccount = async () => {
+  const rawEmails = process.env.ADMIN_EMAIL;
+  if (!rawEmails || !String(rawEmails).trim()) {
+    return;
+  }
+
+  const emails = String(rawEmails)
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  const adminPassword = process.env.ADMIN_PASSWORD
+    ? String(process.env.ADMIN_PASSWORD)
+    : "";
+  const adminName = process.env.ADMIN_NAME
+    ? String(process.env.ADMIN_NAME).trim()
+    : "Quản trị viên";
+
+  for (const email of emails) {
+    try {
+      const [rows] = await pool.execute(
+        `SELECT id, role FROM users WHERE LOWER(email) = ? LIMIT 1`,
+        [email]
+      );
+
+      if (rows.length > 0) {
+        if (rows[0].role !== "admin") {
+          await pool.execute(
+            `UPDATE users SET role = 'admin' WHERE id = ?`,
+            [rows[0].id]
+          );
+          console.log(`[Admin Bootstrap] Promoted ${email} to admin`);
+        }
+      } else if (adminPassword.length >= 8) {
+        const hashed = await bcrypt.hash(adminPassword, 10);
+        await pool.execute(
+          `INSERT INTO users (email, name, password, role) VALUES (?, ?, ?, 'admin')`,
+          [email, adminName, hashed]
+        );
+        console.log(`[Admin Bootstrap] Created admin account: ${email}`);
+      } else {
+        console.warn(
+          `[Admin Bootstrap] ${email} not found in DB (register first or set ADMIN_PASSWORD >= 8 chars)`
+        );
+      }
+    } catch (error) {
+      console.error(
+        `[Admin Bootstrap] Failed for ${email}:`,
+        error.message
+      );
+    }
   }
 };
 
 module.exports = {
   ensureColumn,
   initExtraTables,
+  bootstrapAdminAccount,
 };
