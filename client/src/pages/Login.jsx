@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import useAuth from "../hooks/useAuth";
+import { broadcastAuthChange } from "../context/AuthProvider";
 import useInput from "../hooks/useInput";
 import useToggle from "../hooks/useToggle";
 import axios from "../api/axios";
@@ -75,6 +76,10 @@ const Login = () => {
       const accessToken = response?.data?.accessToken;
       const role = response?.data?.role;
       setAuth({ email: validation.data.email, role, accessToken });
+      broadcastAuthChange("LOGIN", {
+        email: validation.data.email,
+        role,
+      });
       resetEmail();
       setPwd("");
       toast.success("Đăng nhập thành công");
