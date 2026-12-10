@@ -1,4 +1,5 @@
 const bcrypt = require("bcrypt");
+const pool = require("../model/db");
 const userModel = require("../model/user.model");
 const fieldModel = require("../model/field.model");
 const deviceModel = require("../model/device.model");
@@ -123,8 +124,23 @@ exports.changePassword = async (req, res) => {
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await userModel.updateUserPassword(req.id, hashedPassword);
 
+    // Thu hồi tất cả phiên đăng nhập ở các thiết bị khác (giữ nguyên phiên hiện tại nếu có cookie)
+    const currentRefreshToken = req.cookies?.token || null;
+    if (currentRefreshToken) {
+      await pool
+        .execute(`DELETE FROM refresh_tokens WHERE user_id = ? AND token <> ?`, [
+          req.id,
+          currentRefreshToken,
+        ])
+        .catch(() => {});
+    } else {
+      await pool
+        .execute(`DELETE FROM refresh_tokens WHERE user_id = ?`, [req.id])
+        .catch(() => {});
+    }
+
     return res.json({
-      message: "Đổi mật khẩu thành công",
+      message: "Đổi mật khẩu thành công (các phiên đăng nhập khác đã được đăng xuất)",
     });
   } catch (error) {
     console.error("Error changing password:", error);

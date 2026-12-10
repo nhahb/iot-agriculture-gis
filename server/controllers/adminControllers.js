@@ -1,4 +1,5 @@
-const aipool = require("../model/db");
+const pool = require("../model/db");
+const refreshTokenModel = require("../model/refreshToken.model");
 const { getMqttClient } = require("../mqtt/mqttClient");
 
 exports.userList = async (req, res) => {
@@ -85,6 +86,9 @@ exports.updateUserRole = async (req, res) => {
     if (result.affectedRows === 0) {
       return res.status(404).json({ message: "Không tìm thấy người dùng" });
     }
+
+    // Thu hồi toàn bộ refresh token của người dùng bị thay đổi quyền để buộc đăng nhập lại với role mới
+    await refreshTokenModel.deleteUserRefreshToken(targetUserId).catch(() => {});
 
     return res.json({
       message: "Đã cập nhật quyền người dùng",

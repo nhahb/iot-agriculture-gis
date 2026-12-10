@@ -164,6 +164,12 @@ exports.login = async (req, res) => {
 
     await refreshTokenModel.saveRefreshToken(foundUserId, newRefreshToken, expiresAt);
 
+    // Ghi nhận thời điểm đăng nhập gần nhất
+    const pool = require("../model/db");
+    pool
+      .execute(`UPDATE users SET last_login_at = NOW() WHERE id = ?`, [foundUserId])
+      .catch(() => {});
+
     // 7. Set cookie
     res.cookie("token", newRefreshToken, {
       httpOnly: true,
@@ -184,27 +190,27 @@ exports.login = async (req, res) => {
 };
 
 exports.logout = async (req, res) => {
-  const cookies = req.cookies;
-  if (!cookies?.token) return res.sendStatus(204);
-  
-  const refreshToken = cookies.token;
+  try {
+    const cookies = req.cookies;
+    if (!cookies?.token) return res.sendStatus(204);
 
-  const foundUser = await refreshTokenModel.findRefreshToken(refreshToken);
-  if(foundUser.length === 0) {
+    const refreshToken = cookies.token;
+
+    const foundUser = await refreshTokenModel.findRefreshToken(refreshToken);
+    if (foundUser.length > 0) {
+      await refreshTokenModel.deleteRefreshToken(refreshToken);
+    }
+
     res.clearCookie("token", {
       httpOnly: true,
       sameSite: "None",
       secure: true,
     });
     return res.sendStatus(204);
+  } catch (err) {
+    console.error("Logout error:", err);
+    return res.sendStatus(500);
   }
-  await refreshTokenModel.deleteRefreshToken(refreshToken);
-  res.clearCookie("token", {
-    httpOnly: true,
-    sameSite: "None",
-    secure: true,
-  });
-  return res.sendStatus(204);
 };
 
 exports.refreshToken = async (req, res) => {

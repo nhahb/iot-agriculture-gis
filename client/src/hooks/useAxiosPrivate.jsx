@@ -5,7 +5,7 @@ import useAuth from "./useAuth";
 
 const useAxiosPrivate = () => {
   const refresh = useRefreshToken();
-  const { auth } = useAuth();
+  const { auth, setAuth } = useAuth();
 
   useEffect(() => {
     const requestIntercept = axiosPrivate.interceptors.request.use(
@@ -23,11 +23,22 @@ const useAxiosPrivate = () => {
       async (error) => {
         const prevRequest = error?.config;
         const status = error?.response?.status;
-        if ((status === 401 || status === 403) && !prevRequest?.sent) {
+        const hasBusinessMessage = Boolean(error?.response?.data?.message);
+
+        // Chỉ thử làm mới token khi 401 hoặc 403 do JWT hết hạn (không phải lỗi 403 nghiệp vụ như vượt quota/thiếu quyền)
+        const isTokenExpiredError =
+          status === 401 || (status === 403 && !hasBusinessMessage);
+
+        if (isTokenExpiredError && !prevRequest?.sent) {
           prevRequest.sent = true;
-          const newAccessToken = await refresh();
-          prevRequest.headers["Authorization"] = `Bearer ${newAccessToken}`;
-          return axiosPrivate(prevRequest);
+          try {
+            const newAccessToken = await refresh();
+            prevRequest.headers["Authorization"] = `Bearer ${newAccessToken}`;
+            return axiosPrivate(prevRequest);
+          } catch (refreshError) {
+            setAuth({});
+            return Promise.reject(refreshError);
+          }
         }
         return Promise.reject(error);
       }
@@ -37,7 +48,7 @@ const useAxiosPrivate = () => {
       axiosPrivate.interceptors.request.eject(requestIntercept);
       axiosPrivate.interceptors.response.eject(responseIntercept);
     };
-  }, [auth, refresh]);
+  }, [auth, refresh, setAuth]);
 
   return axiosPrivate;
 };
