@@ -58,21 +58,20 @@ const AuthProvider = ({ children }) => {
 
       if (message.type === "LOGIN") {
         const nextEmail = message.payload?.email || "";
-        const nextRole = message.payload?.role || "user";
 
-        // Nếu tab hiện tại đang mở 1 phiên khác -> ngắt Socket cũ và tải lại đúng phiên mới
+        // Nếu tab hiện tại đang mở 1 phiên khác -> ngắt Socket, xóa phiên cục bộ và đưa về trang đăng nhập
+        // (không gọi POST /logout để tránh xóa cookie phiên mới của tab kia)
         if (currentAuth?.accessToken) {
           socket.disconnect();
           setAuth({});
           toast.warning(
             nextEmail
-              ? `Phiên đăng nhập đã chuyển sang ${nextEmail} ở tab khác`
-              : "Phiên đăng nhập đã thay đổi ở tab khác"
+              ? `Tài khoản ${nextEmail} vừa đăng nhập ở tab khác — tab này đã đăng xuất`
+              : "Tài khoản khác vừa đăng nhập ở tab khác — tab này đã đăng xuất"
           );
-          const target = nextRole === "admin" ? "/admin" : "/dashboard";
           setTimeout(() => {
-            window.location.replace(target);
-          }, 600);
+            window.location.replace("/login");
+          }, 500);
         }
       }
     };
