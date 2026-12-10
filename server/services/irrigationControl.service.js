@@ -2,6 +2,7 @@ const cron = require("node-cron");
 const {
   publishPumpCommand,
   publishModeCommand,
+  publishThresholdCommand,
   publishScheduleSyncCommand,
 } = require("../mqtt/mqttClient");
 const deviceModel = require("../model/device.model");
@@ -9,6 +10,7 @@ const { recordPumpEvent } = require("../model/pumpLog.model");
 const scheduleModel = require("../model/schedule.model");
 const { createNotification } = require("../model/notification.model");
 const { emitNotification } = require("./notification.service");
+const { shouldSkipIrrigationForRain } = require("./weather.service");
 
 const activeTimers = new Map();
 
@@ -240,6 +242,47 @@ const syncDeviceSchedulesToMqtt = async (deviceId, deviceCode) => {
   }
 };
 
+/**
+ * Device Shadow Sync: đồng bộ toàn bộ cấu hình (mode + threshold + schedules) từ DB xuống ESP32
+ * mỗi khi thiết bị vừa khởi động lại hoặc kết nối lại để không bao giờ mất lệnh khi thiết bị từng offline.
+ */
+const syncDeviceShadowToMqtt = async (device) => {
+  if (!device?.id || !device?.device_code) {
+    return { synced: false };
+  }
+
+  const results = {
+    mode: false,
+    threshold: false,
+    schedules: false,
+  };
+
+  try {
+    const mode = String(device.irrigation_mode || "auto").toLowerCase();
+    if (["auto", "manual"].includes(mode)) {
+      await publishModeCommand(device.device_code, mode);
+      results.mode = true;
+    }
+  } catch {}
+
+  try {
+    const threshold = Number(device.threshold);
+    if (Number.isFinite(threshold) && threshold >= 0 && threshold <= 95) {
+      await publishThresholdCommand(device.device_code, threshold);
+      results.threshold = true;
+    }
+  } catch {}
+
+  const schedRes = await syncDeviceSchedulesToMqtt(
+    device.id,
+    device.device_code
+  );
+  results.schedules = Boolean(schedRes.synced);
+
+  console.log(`[Device Shadow] Synced to ${device.device_code}:`, results);
+  return { synced: results.mode || results.threshold || results.schedules, results };
+};
+
 const startIrrigationScheduleJob = (io) => {
   cron.schedule("* * * * *", async () => {
     try {
@@ -269,6 +312,39 @@ const startIrrigationScheduleJob = (io) => {
         };
 
         try {
+          // Tự động hoãn lịch tưới nếu khu vườn bật Rain Skip và dự báo 6h tới có mưa
+          if (row.rain_skip_enabled !== 0 && row.field_geometry) {
+            const rainCheck = await shouldSkipIrrigationForRain(
+              row.field_geometry
+            );
+            if (rainCheck.skip) {
+              await scheduleModel.markScheduleRun(row.id);
+              if (io && device.user_id) {
+                const notification = await createNotification({
+                  userId: device.user_id,
+                  fieldId: device.field_id,
+                  deviceId: device.id,
+                  type: "pump_status",
+                  severity: "info",
+                  title: "Đã tự hoãn lịch tưới do dự báo mưa",
+                  message: `Hoãn lịch "${row.name}" trên ${
+                    device.name || device.device_code
+                  } vì dự báo có mưa ${rainCheck.rainNext6hMm} mm (${
+                    rainCheck.maxRainProbNext6h
+                  }%) trong 6 giờ tới.`,
+                  value: "rain_skip",
+                  status: "resolved",
+                  resolvedAt: new Date(),
+                });
+                emitNotification(io, device, notification);
+              }
+              console.log(
+                `[Rain Skip] Postponed "${row.name}" on ${device.device_code} (${rainCheck.rainNext6hMm}mm)`
+              );
+              continue;
+            }
+          }
+
           if (String(row.irrigation_mode || "auto").toLowerCase() !== "manual") {
             await deviceModel.updateDeviceMode(device.id, "manual");
             await publishModeCommand(device.device_code, "manual");
@@ -336,6 +412,7 @@ module.exports = {
   encodeDaysBitmask,
   buildCompactSchedulesPayload,
   syncDeviceSchedulesToMqtt,
+  syncDeviceShadowToMqtt,
   getActiveTimer,
   scheduleAutoOff,
   cancelAutoOff,

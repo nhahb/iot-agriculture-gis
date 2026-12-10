@@ -1,6 +1,7 @@
 const {
   findDeviceByDeviceCode,
   updateDeviceStatus,
+  updateDeviceLastSeen,
 } = require("../../model/device.model");
 const {
   saveNotificationIfChanged,
@@ -57,6 +58,12 @@ const handleStatusMessage = async ({ io, topic, messageBuffer }) => {
 
   // Đồng bộ trạng thái online/offline xuống database
   await updateDeviceStatus(device.id, deviceStatus);
+  if (deviceStatus === "online") {
+    updateDeviceLastSeen(device.id, {
+      rssi: payload.rssi ?? null,
+      firmwareVersion: payload.firmware ?? payload.firmware_version ?? null,
+    }).catch(() => {});
+  }
 
   // Thông báo khi thiết bị chuyển trạng thái kết nối
   if (deviceStatus === "offline") {
@@ -84,12 +91,12 @@ const handleStatusMessage = async ({ io, topic, messageBuffer }) => {
       resolvedAt: new Date(),
     });
 
-    // Tự động đồng bộ bảng lịch tưới xuống ESP32 mỗi khi thiết bị vừa online lại hoặc khởi động lại
+    // Device Shadow Sync: tự động đồng bộ đầy đủ mode + threshold + lịch tưới xuống ESP32 khi online/boot lại
     if (connNotif || payload.boot === true) {
       const {
-        syncDeviceSchedulesToMqtt,
+        syncDeviceShadowToMqtt,
       } = require("../../services/irrigationControl.service");
-      syncDeviceSchedulesToMqtt(device.id, device.device_code).catch(() => {});
+      syncDeviceShadowToMqtt(device).catch(() => {});
     }
   }
 

@@ -160,6 +160,35 @@ const findPumpLogsReportByUserId = async (
     SELECT
       SUM(CASE WHEN pl.action = 'on' THEN 1 ELSE 0 END) AS total_runs,
       COALESCE(SUM(pl.duration_seconds), 0) AS total_duration_seconds,
+      ROUND(
+        COALESCE(
+          SUM(
+            COALESCE(
+              pl.water_liters,
+              CASE
+                WHEN pl.duration_seconds IS NOT NULL AND d.pump_flow_lpm IS NOT NULL
+                THEN (pl.duration_seconds / 60) * d.pump_flow_lpm
+                ELSE 0
+              END
+            )
+          ),
+          0
+        ),
+        1
+      ) AS total_water_liters,
+      ROUND(
+        COALESCE(
+          SUM(
+            CASE
+              WHEN pl.duration_seconds IS NOT NULL AND d.pump_power_w IS NOT NULL
+              THEN (pl.duration_seconds / 3600) * (d.pump_power_w / 1000)
+              ELSE 0
+            END
+          ),
+          0
+        ),
+        3
+      ) AS total_energy_kwh,
       COUNT(DISTINCT pl.device_id) AS active_devices,
       SUM(CASE WHEN pl.action = 'on' AND pl.source = 'manual' THEN 1 ELSE 0 END) AS manual_runs,
       SUM(CASE WHEN pl.action = 'on' AND pl.source = 'auto' THEN 1 ELSE 0 END) AS auto_runs,
@@ -244,10 +273,16 @@ const findPumpLogsReportByUserId = async (
     baseParams
   );
 
+  const totalEnergyKwh = Number(summaryRow?.total_energy_kwh ?? 0);
+  const totalWaterLiters = Number(summaryRow?.total_water_liters ?? 0);
+
   return {
     summary: {
       totalRuns: Number(summaryRow?.total_runs ?? 0),
       totalDurationSeconds: Number(summaryRow?.total_duration_seconds ?? 0),
+      totalWaterLiters,
+      totalEnergyKwh,
+      estimatedEnergyCostVnd: Math.round(totalEnergyKwh * 2500),
       activeDevices: Number(summaryRow?.active_devices ?? 0),
       manualRuns: Number(summaryRow?.manual_runs ?? 0),
       autoRuns: Number(summaryRow?.auto_runs ?? 0),

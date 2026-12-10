@@ -104,6 +104,8 @@ Hệ thống được tổ chức theo cấu trúc **6 phân hệ cốt lõi** (
   - Hỗ trợ 2 thuật toán nội suy: **Ordinary Kriging** (~2.000 ô lưới, tối ưu nghịch đảo ma trận $K^{-1}$ một lần + khoảng cách phẳng nhanh, dải màu 7 điểm dừng) và **IDW**.
   - 4 chỉ số: *Độ ẩm đất (%), Nhiệt độ (°C), Độ ẩm không khí (%), Chỉ số nhiệt (°C)*.
   - **Phát lại 24 giờ (Time-lapse Replay)**: thanh trượt theo từng mốc giờ, nút *Phát / Tạm dừng / Lùi / Tiến*, tốc độ `0.5x / 1x / 2x`, badge nổi trên bản đồ và nút quay về **Trực tiếp**.
+  - **Dự báo thời tiết Open-Meteo (3 ngày) & Rain Skip**: hiển thị thời tiết, lượng mưa 6h tới, $ET_0$ ngay trong panel khu vườn; tự động hoãn lịch tưới khi sắp mưa (≥ 3mm).
+  - **Gợi ý cây trồng (Crop Presets)**: chọn nhanh *Rau ăn lá / Cà chua / Dưa lưới / Cà phê / Lúa* khi tạo khu vườn để tự điền loại đất, kiểu tưới và gợi ý ngưỡng độ ẩm.
 - **Điều khiển nhanh trên bản đồ**:
   - Dock thiết bị thu gọn dưới đáy (bật/tắt bơm, hẹn giờ an toàn, đổi chế độ Auto/Manual, chỉnh ngưỡng, xem biểu đồ lịch sử).
   - Cụm **Điều khiển nhanh toàn khu vực** (Bật bơm / Tắt bơm / Tự động cho cả vườn).
@@ -131,7 +133,8 @@ Hệ thống được tổ chức theo cấu trúc **6 phân hệ cốt lõi** (
 
 ### 2.5. Báo cáo & Thống kê — `/user/reports`
 - Lọc theo khoảng thời gian (`7 / 14 / 30 / 90 ngày`) và theo từng khu vực canh tác.
-- **4 KPI tổng quan**: Tổng lượt tưới, Tổng thời gian tưới, Tỷ lệ tưới tự động/lịch, Số thiết bị vận hành.
+- **4 KPI tổng quan**: Tổng lượt tưới, Tổng thời gian tưới, **Tổng lượng nước tưới ($L / m^3$)**, **Điện năng tiêu thụ (kWh) & Chi phí ước tính (VNĐ)** kèm tỷ lệ tưới tự động.
+- **Dự đoán thời điểm đất khô** (trong biểu đồ 24h thiết bị): hồi quy tuyến tính ước lượng số giờ còn lại tới ngưỡng tưới.
 - **2 Tab biểu đồ (Recharts, hỗ trợ Dark/Light Mode)**:
   - *Báo cáo tưới tiêu*: biểu đồ cột lượt & thời lượng tưới theo ngày, tổng hợp theo khu vực, nhật ký vận hành máy bơm chi tiết.
   - *Xu hướng môi trường*: biểu đồ đường nhiệt độ, độ ẩm không khí & độ ẩm đất trung bình theo ngày.
@@ -139,7 +142,7 @@ Hệ thống được tổ chức theo cấu trúc **6 phân hệ cốt lõi** (
 
 ### 2.6. Tài khoản & Quản trị hệ thống — `/user/account` & `/admin`
 - **Tài khoản người dùng**: xem/sửa thông tin cá nhân, **Thanh hạn mức tài khoản (Quota bar)** theo gói dịch vụ (`Free / Pro / Enterprise`), đổi mật khẩu (tự động đăng xuất mọi thiết bị khác).
-- **Quản trị hệ thống (chỉ `role = admin`)**: thống kê toàn hệ thống, quản lý người dùng (nâng/hạ quyền kèm thu hồi phiên ngay lập tức, xóa tài khoản, chống tự xóa/tự hạ quyền chính mình), giám sát toàn bộ thiết bị & trạng thái MQTT Broker.
+- **Quản trị hệ thống (chỉ `role = admin`)**: thống kê toàn hệ thống, quản lý người dùng (nâng/hạ quyền, **khóa/mở khóa tài khoản `is_active`** kèm thu hồi phiên ngay lập tức, xóa tài khoản), giám sát toàn bộ thiết bị & trạng thái MQTT, **Quản lý mã mời đăng ký động (`invite_codes`)** (giới hạn lượt dùng & hạn ngày), và **Nhật ký quản trị (`audit_logs`)**.
 
 ---
 
@@ -280,7 +283,8 @@ erDiagram
   - Nén gzip (`compression`), Structured JSON Logger (`X-Request-Id`), Global Error Handler, Startup Env Validation.
   - **Graceful Shutdown** (`SIGTERM`/`SIGINT`) đóng sạch HTTP, Socket.IO, MQTT và MySQL pool.
   - **Hourly Backfill + Realtime Merge**: tự tổng hợp bù 48h gần nhất khi server thức dậy và gộp dữ liệu `device_data_realtime` cho biểu đồ `24h/7d/30d` (không bao giờ thiếu mốc giờ khi Render Free ngủ).
-  - **Device Offline Watchdog**: chạy mỗi 2 phút, tự đánh dấu `offline` và gửi cảnh báo Telegram nếu thiết bị im lặng quá `DEVICE_OFFLINE_TIMEOUT_MIN` phút.
+  - **Device Shadow Sync đầy đủ**: khi ESP32 gửi `boot: true` hoặc online lại, server tự đồng bộ **mode + threshold + sync_schedules** từ DB xuống thiết bị; đồng thời tự lưu **`firmware_version`** (`v2.2.0`) và tín hiệu **`Wi-Fi RSSI (dBm)`** vào DB.
+  - **Device Offline & Pump Anomaly Watchdog**: chạy mỗi 2 phút, tự đánh dấu `offline` nếu thiết bị im lặng quá 5 phút, và phát cảnh báo **`critical` + Telegram** nếu máy bơm bật liên tục ≥ 10 phút mà độ ẩm đất không tăng (phát hiện bơm chạy khô / vỡ ống).
 - **CI/CD & Container**:
   - **GitHub Actions** (`.github/workflows/ci.yml`): tự chạy **25/25 unit tests** server + **build production** client trên mỗi push/PR vào `main`.
   - **Docker Compose** (`docker-compose.yml`, `server/Dockerfile`, `client/Dockerfile`, `client/nginx.conf`): dựng trọn bộ stack `MySQL 8.4 + Node 20 + Nginx` bằng 1 lệnh.

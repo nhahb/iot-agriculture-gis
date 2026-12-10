@@ -14,6 +14,7 @@ const {
 } = require("../services/irrigationControl.service");
 const { isValidGeoJSONGeometry } = require("../middlewares/validators");
 const { getQuotaLimits } = require("../config/env");
+const { getFieldWeatherForecast } = require("../services/weather.service");
 
 exports.fields = async (req, res) => {
   try {
@@ -446,5 +447,38 @@ exports.getFieldHeatmapTimeline = async (req, res) => {
     return res
       .status(500)
       .json({ message: "Không thể tải dữ liệu phát lại bản đồ nhiệt 24h" });
+  }
+};
+
+exports.getFieldWeather = async (req, res) => {
+  const fieldId = Number(req.params.id);
+  if (!Number.isInteger(fieldId) || fieldId <= 0) {
+    return res.status(400).json({ message: "fieldId không hợp lệ" });
+  }
+
+  try {
+    const field = await fieldModel.findFieldByIdAndUserId(fieldId, req.id);
+    if (!field) {
+      return res.status(404).json({ message: "Không tìm thấy khu vực" });
+    }
+
+    const weather = await getFieldWeatherForecast(field.geometry);
+    if (!weather) {
+      return res
+        .status(400)
+        .json({ message: "Khu vực chưa có tọa độ hình học hợp lệ" });
+    }
+
+    return res.status(200).json({
+      fieldId,
+      fieldName: field.name,
+      rainSkipEnabled: field.rain_skip_enabled !== 0,
+      weather,
+    });
+  } catch (error) {
+    console.error("Get field weather error:", error.message);
+    return res
+      .status(502)
+      .json({ message: "Không thể kết nối dịch vụ dự báo thời tiết" });
   }
 };

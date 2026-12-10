@@ -127,7 +127,7 @@ const updateDeviceStatus = async (deviceId, status) => {
 const findDeviceByDeviceCode = async (deviceCode) => {
     const [rows] = await pool.execute(
         `
-        SELECT d.id, d.name, d.field_id, d.threshold, d.status, ST_AsGeoJSON(d.location) AS location, d.device_code, f.user_id
+        SELECT d.id, d.name, d.field_id, d.threshold, d.irrigation_mode, d.status, ST_AsGeoJSON(d.location) AS location, d.device_code, f.user_id
         FROM devices d
         INNER JOIN fields f ON d.field_id = f.id
         WHERE d.device_code = ?
@@ -164,6 +164,7 @@ const findDevicesWithLatestData = async (fieldId, userId) => {
       d.pump_power_w,
       d.install_date,
       d.last_seen_at,
+      d.rssi,
       d.description,
       d.threshold,
       d.status,
@@ -276,6 +277,7 @@ const findAllDevicesWithLatestData = async (
         d.pump_power_w,
         d.install_date,
         d.last_seen_at,
+        d.rssi,
         d.description,
         d.threshold,
         d.status,
@@ -379,10 +381,20 @@ const findDeviceById = async (deviceId) => {
   return rows[0];
 };
 
-const updateDeviceLastSeen = async (deviceId) => {
+const updateDeviceLastSeen = async (deviceId, { rssi = null, firmwareVersion = null } = {}) => {
   await pool.execute(
-    `UPDATE devices SET last_seen_at = NOW() WHERE id = ?`,
-    [deviceId]
+    `
+    UPDATE devices
+    SET last_seen_at = NOW(),
+        rssi = COALESCE(?, rssi),
+        firmware_version = COALESCE(?, firmware_version)
+    WHERE id = ?
+    `,
+    [
+      Number.isFinite(Number(rssi)) ? Number(rssi) : null,
+      firmwareVersion ? String(firmwareVersion).trim().slice(0, 32) : null,
+      deviceId,
+    ]
   );
 };
 

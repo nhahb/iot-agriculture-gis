@@ -60,6 +60,7 @@ const formatDeviceRow = (row) => {
         : null,
     installDate: row.install_date || null,
     lastSeenAt: row.last_seen_at || null,
+    rssi: row.rssi !== null && row.rssi !== undefined ? Number(row.rssi) : null,
     description: row.description || null,
     isInsideField:
       row.is_inside_field !== undefined ? Boolean(row.is_inside_field) : true,

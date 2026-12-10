@@ -241,10 +241,12 @@ inline void handlePublish() {
     doc["threshold"] = soilPumpThreshold;
     doc["off_threshold"] = soilPumpThreshold + SOIL_HYSTERESIS;
     doc["uptime"] = millis() / 1000;
+    doc["rssi"] = WiFi.RSSI();
+    doc["firmware"] = FIRMWARE_VERSION;
     doc["pump"] = pumpState ? "on" : "off";
     doc["mode"] = controlMode == MODE_AUTO ? "auto" : "manual";
 
-    char buffer[384];
+    char buffer[448];
     size_t jsonSize = serializeJson(doc, buffer, sizeof(buffer));
 
     if (jsonSize == 0) {

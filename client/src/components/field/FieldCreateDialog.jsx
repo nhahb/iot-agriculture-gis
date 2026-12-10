@@ -6,6 +6,14 @@ import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { fieldSchema, validateWithSchema } from "@/lib/validations";
 
+const CROP_PRESETS = [
+  { label: "Rau ăn lá", crop: "Rau ăn lá", soil: "Đất thịt nhẹ", irrigation: "phun_suong", hint: "Gợi ý ngưỡng ~45%" },
+  { label: "Cà chua", crop: "Cà chua", soil: "Đất phù sa", irrigation: "nho_giot", hint: "Gợi ý ngưỡng ~35%" },
+  { label: "Dưa lưới", crop: "Dưa lưới", soil: "Giá thể / Đất cát pha", irrigation: "nho_giot", hint: "Gợi ý ngưỡng ~40%" },
+  { label: "Cà phê", crop: "Cà phê", soil: "Đất đỏ bazan", irrigation: "phun_mua", hint: "Gợi ý ngưỡng ~30%" },
+  { label: "Lúa", crop: "Lúa", soil: "Đất phù sa", irrigation: "tuoi_ranh", hint: "Gợi ý ngưỡng ~60%" },
+];
+
 const FieldCreateDialog = ({
   pendingFeature,
   setPendingFeature,
@@ -151,6 +159,30 @@ const FieldCreateDialog = ({
               className="h-9 rounded-pill border-rule-strong bg-paper text-xs text-ink placeholder:text-ink-muted"
             />
           </div>
+          <div className="sm:col-span-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[11px] text-ink-muted">
+                Mẫu cây trồng:
+              </span>
+              {CROP_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setCropType(preset.crop);
+                    setSoilType(preset.soil);
+                    setIrrigationType(preset.irrigation);
+                    toast.info(`${preset.label}: ${preset.hint}`);
+                  }}
+                  className="rounded-pill border border-rule bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-2 transition-colors hover:border-green-rule hover:bg-green-soft hover:text-green"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-1">
             <Input
               type="text"

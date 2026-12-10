@@ -9,6 +9,7 @@ const char* mqtt_server =
 const int mqtt_port = 8883;
 
 const char* device_id = "ESP32_Pro_Unit_02";
+const char* FIRMWARE_VERSION = "2.2.0";
 const char* topic_telemetry = "esp32/unit02/data";
 const char* topic_command = "esp32/unit02/cmd";
 const char* topic_status = "esp32/unit02/status";

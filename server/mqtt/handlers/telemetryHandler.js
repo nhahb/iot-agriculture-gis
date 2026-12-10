@@ -104,7 +104,10 @@ const handleTelemetryMessage = async ({ io, topic, messageBuffer }) => {
   if (String(device.status || "").toLowerCase() !== "online") {
     await updateDeviceStatus(device.id, "online");
   }
-  updateDeviceLastSeen(device.id).catch(() => {});
+  updateDeviceLastSeen(device.id, {
+    rssi: payload.rssi ?? null,
+    firmwareVersion: payload.firmware ?? payload.firmware_version ?? null,
+  }).catch(() => {});
 
   const normalized = normalizeTelemetry({
     payload,

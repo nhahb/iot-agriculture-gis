@@ -1075,6 +1075,16 @@ const Device = () => {
                                 Trong vùng: {fieldName}
                               </span>
                             )}
+                            {device.rssi !== null && device.rssi !== undefined && (
+                              <span className="num rounded-pill border border-rule bg-paper px-2 py-0.5 text-ink-muted">
+                                Wi-Fi {device.rssi} dBm
+                              </span>
+                            )}
+                            {device.firmwareVersion && (
+                              <span className="num rounded-pill border border-rule bg-paper px-2 py-0.5 text-ink-muted">
+                                v{device.firmwareVersion}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

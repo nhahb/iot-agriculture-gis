@@ -20,6 +20,12 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  Lock,
+  Unlock,
+  KeyRound,
+  ScrollText,
+  Copy,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
@@ -64,6 +70,13 @@ const Admin = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState(null);
   const [userToDelete, setUserToDelete] = useState(null);
+  const [inviteCodes, setInviteCodes] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [newInviteCode, setNewInviteCode] = useState("");
+  const [newInviteMaxUses, setNewInviteMaxUses] = useState("5");
+  const [newInviteDays, setNewInviteDays] = useState("30");
+  const [newInviteNote, setNewInviteNote] = useState("");
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
 
   const loadAdminData = useCallback(
     async (signal, silent = false) => {
@@ -71,10 +84,19 @@ const Admin = () => {
         if (!silent) setIsLoading(true);
         else setIsRefreshing(true);
 
-        const [usersRes, devicesRes] = await Promise.all([
+        const [usersRes, devicesRes, invitesRes, auditsRes] = await Promise.all([
           axiosPrivate.get("/admin/userList", { signal }),
           axiosPrivate.get("/admin/devices", { signal }),
+          axiosPrivate.get("/admin/invite-codes", { signal }).catch(() => null),
+          axiosPrivate.get("/admin/audit-logs", { signal }).catch(() => null),
         ]);
+
+        if (invitesRes?.data?.inviteCodes) {
+          setInviteCodes(invitesRes.data.inviteCodes);
+        }
+        if (auditsRes?.data?.logs) {
+          setAuditLogs(auditsRes.data.logs);
+        }
 
         if (Array.isArray(usersRes.data)) {
           setUsers(usersRes.data);
@@ -147,6 +169,64 @@ const Admin = () => {
       );
     });
   }, [devices, deviceSearch, deviceStatusFilter]);
+
+  const handleToggleLockUser = async (user) => {
+    const nextActive = !(user.isActive !== false);
+    try {
+      setUpdatingUserId(user.id);
+      const res = await axiosPrivate.patch(`/admin/users/${user.id}/status`, {
+        isActive: nextActive,
+      });
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id ? { ...u, isActive: nextActive } : u
+        )
+      );
+      toast.success(
+        res.data?.message ||
+          (nextActive ? "Đã mở khóa tài khoản" : "Đã khóa tài khoản")
+      );
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Không thể cập nhật trạng thái tài khoản"
+      );
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleCreateInviteCode = async (e) => {
+    e.preventDefault();
+    try {
+      setIsCreatingInvite(true);
+      const res = await axiosPrivate.post("/admin/invite-codes", {
+        code: newInviteCode.trim() || undefined,
+        maxUses: Number(newInviteMaxUses) || 5,
+        expiresInDays: newInviteDays ? Number(newInviteDays) : null,
+        note: newInviteNote.trim() || null,
+      });
+      if (res.data?.inviteCode) {
+        setInviteCodes((prev) => [res.data.inviteCode, ...prev]);
+      }
+      setNewInviteCode("");
+      setNewInviteNote("");
+      toast.success(`Đã tạo mã mời: ${res.data?.inviteCode?.code || ""}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Không thể tạo mã mời");
+    } finally {
+      setIsCreatingInvite(false);
+    }
+  };
+
+  const handleDeleteInviteCode = async (id) => {
+    try {
+      await axiosPrivate.delete(`/admin/invite-codes/${id}`);
+      setInviteCodes((prev) => prev.filter((item) => item.id !== id));
+      toast.success("Đã xóa mã mời");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Không thể xóa mã mời");
+    }
+  };
 
   const handleToggleRole = async (user) => {
     const nextRole = user.role === "admin" ? "user" : "admin";
@@ -327,7 +407,37 @@ const Admin = () => {
             }
           >
             <Cpu className="mr-1.5 size-3.5" />
-            Giám sát thiết bị toàn hệ thống ({devices.length})
+            Thiết bị toàn hệ thống ({devices.length})
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "invites" ? "default" : "outline"}
+            onClick={() => setActiveTab("invites")}
+            className={
+              activeTab === "invites"
+                ? "furrow-key-primary h-9 px-4 text-xs font-medium"
+                : "furrow-key h-9 px-4 text-xs font-medium hover:bg-paper-3"
+            }
+          >
+            <KeyRound className="mr-1.5 size-3.5" />
+            Mã mời đăng ký ({inviteCodes.length})
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "audit" ? "default" : "outline"}
+            onClick={() => setActiveTab("audit")}
+            className={
+              activeTab === "audit"
+                ? "furrow-key-primary h-9 px-4 text-xs font-medium"
+                : "furrow-key h-9 px-4 text-xs font-medium hover:bg-paper-3"
+            }
+          >
+            <ScrollText className="mr-1.5 size-3.5" />
+            Nhật ký quản trị ({auditLogs.length})
           </Button>
         </div>
 
@@ -393,16 +503,26 @@ const Admin = () => {
                           </td>
                           <td className="px-4 py-3 text-ink-2">{user.email}</td>
                           <td className="px-4 py-3">
-                            <Badge
-                              variant="outline"
-                              className={
-                                user.role === "admin"
-                                  ? "border-warn-rule bg-warn-soft capitalize text-warn"
-                                  : "border-green-rule bg-green-soft capitalize text-green"
-                              }
-                            >
-                              {user.role || "user"}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge
+                                variant="outline"
+                                className={
+                                  user.role === "admin"
+                                    ? "border-warn-rule bg-warn-soft capitalize text-warn"
+                                    : "border-green-rule bg-green-soft capitalize text-green"
+                                }
+                              >
+                                {user.role || "user"}
+                              </Badge>
+                              {user.isActive === false && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-error-rule bg-error-soft text-error"
+                                >
+                                  Đã khóa
+                                </Badge>
+                              )}
+                            </div>
                           </td>
                           <td className="num px-4 py-3 text-center text-ink-2">
                             {user.fieldCount ?? 0}
@@ -428,6 +548,30 @@ const Admin = () => {
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                title={
+                                  user.isActive === false
+                                    ? "Mở khóa tài khoản"
+                                    : "Khóa tài khoản"
+                                }
+                                disabled={updatingUserId === user.id}
+                                onClick={() => handleToggleLockUser(user)}
+                                className={
+                                  user.isActive === false
+                                    ? "h-8 rounded-pill border-green-rule bg-green-soft px-2.5 text-xs text-green hover:opacity-90"
+                                    : "h-8 rounded-pill border-warn-rule bg-warn-soft px-2.5 text-xs text-warn hover:opacity-90"
+                                }
+                              >
+                                {user.isActive === false ? (
+                                  <Unlock className="size-3.5" />
+                                ) : (
+                                  <Lock className="size-3.5" />
+                                )}
+                              </Button>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
                                 aria-label={`Xóa tài khoản ${user.name}`}
                                 disabled={updatingUserId === user.id}
                                 onClick={() => setUserToDelete(user)}
@@ -445,7 +589,7 @@ const Admin = () => {
               )}
             </CardContent>
           </Card>
-        ) : (
+        ) : activeTab === "devices" ? (
           <Card className="furrow-sheet overflow-hidden text-ink shadow-none">
             <CardHeader className="flex flex-col justify-between gap-4 border-b border-ink p-4 lg:flex-row lg:items-center">
               <div className="flex flex-wrap items-center gap-2">
@@ -567,6 +711,196 @@ const Admin = () => {
                           </tr>
                         );
                       })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ) : activeTab === "invites" ? (
+          <div className="space-y-4">
+            <Card className="furrow-sheet text-ink shadow-none">
+              <CardHeader className="border-b border-rule p-4">
+                <CardTitle className="font-display text-base font-semibold text-ink">
+                  Tạo mã mời đăng ký mới
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-4">
+                <form
+                  onSubmit={handleCreateInviteCode}
+                  className="grid gap-3 sm:grid-cols-4"
+                >
+                  <Input
+                    value={newInviteCode}
+                    onChange={(e) => setNewInviteCode(e.target.value)}
+                    placeholder="Để trống để tự sinh mã"
+                    className="num h-9 rounded-pill border-rule-strong bg-paper text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    max="1000"
+                    value={newInviteMaxUses}
+                    onChange={(e) => setNewInviteMaxUses(e.target.value)}
+                    placeholder="Số lượt tối đa"
+                    className="num h-9 rounded-pill border-rule-strong bg-paper text-xs"
+                  />
+                  <Input
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={newInviteDays}
+                    onChange={(e) => setNewInviteDays(e.target.value)}
+                    placeholder="Hiệu lực (ngày)"
+                    className="num h-9 rounded-pill border-rule-strong bg-paper text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    disabled={isCreatingInvite}
+                    className="furrow-key-primary h-9 gap-1.5 text-xs font-medium"
+                  >
+                    {isCreatingInvite ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="size-3.5" />
+                    )}
+                    Tạo mã mời
+                  </Button>
+                  <div className="sm:col-span-4">
+                    <Input
+                      value={newInviteNote}
+                      onChange={(e) => setNewInviteNote(e.target.value)}
+                      placeholder="Ghi chú (VD: Cấp cho HTX Rau Sạch Đà Lạt)"
+                      className="h-9 rounded-pill border-rule-strong bg-paper text-xs"
+                    />
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="furrow-sheet overflow-hidden text-ink shadow-none">
+              <CardContent className="p-0">
+                {inviteCodes.length === 0 ? (
+                  <p className="p-8 text-center text-sm text-ink-muted">
+                    Chưa có mã mời động nào trong cơ sở dữ liệu.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-rule bg-paper text-xs text-ink-muted">
+                        <tr>
+                          <th className="px-4 py-3 font-medium">Mã mời</th>
+                          <th className="px-4 py-3 font-medium">Lượt dùng</th>
+                          <th className="px-4 py-3 font-medium">Hết hạn</th>
+                          <th className="px-4 py-3 font-medium">Ghi chú</th>
+                          <th className="px-4 py-3 text-right font-medium">
+                            Thao tác
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-rule">
+                        {inviteCodes.map((ic) => (
+                          <tr key={ic.id} className="hover:bg-paper">
+                            <td className="num px-4 py-3 font-semibold text-ink">
+                              {ic.code}
+                            </td>
+                            <td className="num px-4 py-3 text-ink-2">
+                              {ic.usedCount} / {ic.maxUses}
+                            </td>
+                            <td className="num px-4 py-3 text-xs text-ink-muted">
+                              {ic.expiresAt
+                                ? formatDateTime(ic.expiresAt)
+                                : "Không giới hạn"}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-ink-2">
+                              {ic.note || "--"}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="flex justify-end gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(ic.code);
+                                    toast.success(`Đã copy mã ${ic.code}`);
+                                  }}
+                                  className="furrow-key h-8 px-2.5 text-xs"
+                                >
+                                  <Copy className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDeleteInviteCode(ic.id)}
+                                  className="h-8 rounded-pill border-error-rule bg-error-soft px-2.5 text-error"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          <Card className="furrow-sheet overflow-hidden text-ink shadow-none">
+            <CardHeader className="border-b border-ink p-4">
+              <CardTitle className="font-display text-base font-semibold text-ink">
+                Nhật ký quản trị & thao tác hệ thống ({auditLogs.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {auditLogs.length === 0 ? (
+                <p className="p-8 text-center text-sm text-ink-muted">
+                  Chưa có bản ghi nhật ký nào.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-rule bg-paper text-xs text-ink-muted">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Thời gian</th>
+                        <th className="px-4 py-3 font-medium">Người thực hiện</th>
+                        <th className="px-4 py-3 font-medium">Hành động</th>
+                        <th className="px-4 py-3 font-medium">Đối tượng</th>
+                        <th className="px-4 py-3 font-medium">IP</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-rule">
+                      {auditLogs.map((log) => (
+                        <tr key={log.id} className="hover:bg-paper">
+                          <td className="num whitespace-nowrap px-4 py-2.5 text-xs text-ink-muted">
+                            {formatDateTime(log.createdAt)}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-medium text-ink">
+                              {log.userName}
+                            </div>
+                            {log.userEmail && (
+                              <div className="text-xs text-ink-muted">
+                                {log.userEmail}
+                              </div>
+                            )}
+                          </td>
+                          <td className="num px-4 py-2.5 text-xs font-medium text-ink">
+                            {log.action}
+                          </td>
+                          <td className="max-w-xs truncate px-4 py-2.5 text-xs text-ink-2">
+                            {log.targetType ? `${log.targetType} #${log.targetId || ""}` : "--"}{" "}
+                            {log.details ? `· ${log.details}` : ""}
+                          </td>
+                          <td className="num px-4 py-2.5 text-xs text-ink-muted">
+                            {log.ipAddress || "--"}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>

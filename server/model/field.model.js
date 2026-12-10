@@ -13,6 +13,7 @@ const getFieldsByUserId = async (userId) => {
       crop_stage,
       soil_type,
       irrigation_type,
+      rain_skip_enabled,
       notes,
       created_at,
       updated_at
@@ -39,6 +40,7 @@ const findFieldByIdAndUserId = async (fieldId, userId) => {
       crop_stage,
       soil_type,
       irrigation_type,
+      rain_skip_enabled,
       notes,
       created_at,
       updated_at

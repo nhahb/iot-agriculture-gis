@@ -2,6 +2,7 @@
 #define PUMP_CONTROLLER_H
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include "config.h"
@@ -65,11 +66,13 @@ inline void publishStatus(bool isBoot = false) {
     doc["off_threshold"] = soilPumpThreshold + SOIL_HYSTERESIS;
     doc["schedule_count"] = localScheduleCount;
     doc["time_synced"] = ntpTimeSynced;
+    doc["firmware"] = FIRMWARE_VERSION;
+    doc["rssi"] = WiFi.RSSI();
     if (isBoot) {
         doc["boot"] = true;
     }
 
-    char buffer[320];
+    char buffer[384];
     size_t jsonSize = serializeJson(doc, buffer, sizeof(buffer));
 
     if (jsonSize == 0) {

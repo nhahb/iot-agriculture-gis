@@ -57,11 +57,42 @@ const initExtraTables = async () => {
       )
     `);
 
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS invite_codes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(64) NOT NULL,
+        max_uses INT NOT NULL DEFAULT 1,
+        used_count INT NOT NULL DEFAULT 0,
+        expires_at DATETIME NULL,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        created_by INT NULL,
+        note VARCHAR(255) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_invite_codes_code (code)
+      )
+    `);
+
+    await pool.execute(`
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NULL,
+        action VARCHAR(80) NOT NULL,
+        target_type VARCHAR(48) NULL,
+        target_id VARCHAR(64) NULL,
+        details TEXT NULL,
+        ip_address VARCHAR(64) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_audit_logs_time (created_at),
+        INDEX idx_audit_logs_user (user_id)
+      )
+    `);
+
     // Tự động bổ sung các cột chi tiết mới (an toàn 100%, không mất dữ liệu hiện có)
     const migrations = [
       // users: thông tin SaaS
       ["users", "organization", "VARCHAR(120) NULL"],
       ["users", "plan", "ENUM('free', 'pro', 'enterprise') NOT NULL DEFAULT 'free'"],
+      ["users", "is_active", "TINYINT(1) NOT NULL DEFAULT 1"],
       ["users", "last_login_at", "DATETIME NULL"],
       ["users", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
 
@@ -70,6 +101,7 @@ const initExtraTables = async () => {
       ["fields", "crop_stage", "VARCHAR(64) NULL"],
       ["fields", "soil_type", "VARCHAR(64) NULL"],
       ["fields", "irrigation_type", "VARCHAR(48) NULL"],
+      ["fields", "rain_skip_enabled", "TINYINT(1) NOT NULL DEFAULT 1"],
       ["fields", "area_m2", "DECIMAL(12,2) NULL"],
       ["fields", "notes", "TEXT NULL"],
       ["fields", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
@@ -82,6 +114,7 @@ const initExtraTables = async () => {
       ["devices", "pump_power_w", "INT NULL"],
       ["devices", "install_date", "DATE NULL"],
       ["devices", "last_seen_at", "DATETIME NULL"],
+      ["devices", "rssi", "INT NULL"],
       ["devices", "description", "VARCHAR(255) NULL"],
       ["devices", "updated_at", "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
 

@@ -1,6 +1,103 @@
 const deviceDataModel = require("../model/deviceData.model");
+const deviceModel = require("../model/device.model");
 
 const HOUR_MS = 60 * 60 * 1000;
+const SOIL_DRY_ADC = 3200;
+const SOIL_WET_ADC = 1300;
+
+const convertAdcToSoilPercent = (adc) => {
+  const num = Number(adc);
+  if (!Number.isFinite(num)) return null;
+  const pct = ((SOIL_DRY_ADC - num) * 100) / (SOIL_DRY_ADC - SOIL_WET_ADC);
+  return Math.max(0, Math.min(100, pct));
+};
+
+/**
+ * Hồi quy tuyến tính ước lượng thời điểm độ ẩm đất giảm xuống chạm ngưỡng tưới.
+ */
+const computeDryDownForecast = (rows, thresholdPercent = 30) => {
+  const points = (rows || [])
+    .map((r) => {
+      const t = new Date(r.time).getTime();
+      const pct = convertAdcToSoilPercent(r.avg_soil_adc);
+      return Number.isFinite(t) && pct !== null ? { t, pct } : null;
+    })
+    .filter(Boolean)
+    .slice(-12);
+
+  if (points.length < 3) {
+    return null;
+  }
+
+  const latest = points[points.length - 1];
+  const threshold = Number(thresholdPercent);
+  if (!Number.isFinite(threshold)) return null;
+
+  if (latest.pct <= threshold) {
+    return {
+      status: "below_threshold",
+      currentMoisture: Number(latest.pct.toFixed(1)),
+      threshold,
+      hoursUntilThreshold: 0,
+      slopePerHour: 0,
+      estimatedReachAt: new Date(latest.t).toISOString(),
+    };
+  }
+
+  const t0 = points[0].t;
+  const xs = points.map((p) => (p.t - t0) / HOUR_MS);
+  const ys = points.map((p) => p.pct);
+  const n = xs.length;
+
+  const meanX = xs.reduce((a, b) => a + b, 0) / n;
+  const meanY = ys.reduce((a, b) => a + b, 0) / n;
+
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    num += (xs[i] - meanX) * (ys[i] - meanY);
+    den += (xs[i] - meanX) ** 2;
+  }
+
+  if (den <= 0) return null;
+  const slopePerHour = num / den;
+
+  // Chỉ dự đoán khi độ ẩm đang có xu hướng giảm rõ rệt (>= 0.15% mỗi giờ)
+  if (slopePerHour >= -0.15) {
+    return {
+      status: "stable",
+      currentMoisture: Number(latest.pct.toFixed(1)),
+      threshold,
+      hoursUntilThreshold: null,
+      slopePerHour: Number(slopePerHour.toFixed(2)),
+      estimatedReachAt: null,
+    };
+  }
+
+  const hoursLeft = (latest.pct - threshold) / Math.abs(slopePerHour);
+  if (!Number.isFinite(hoursLeft) || hoursLeft > 72) {
+    return {
+      status: "stable",
+      currentMoisture: Number(latest.pct.toFixed(1)),
+      threshold,
+      hoursUntilThreshold: null,
+      slopePerHour: Number(slopePerHour.toFixed(2)),
+      estimatedReachAt: null,
+    };
+  }
+
+  const roundedHours = Number(hoursLeft.toFixed(1));
+  return {
+    status: "drying",
+    currentMoisture: Number(latest.pct.toFixed(1)),
+    threshold,
+    hoursUntilThreshold: roundedHours,
+    slopePerHour: Number(slopePerHour.toFixed(2)),
+    estimatedReachAt: new Date(
+      latest.t + roundedHours * HOUR_MS
+    ).toISOString(),
+  };
+};
 
 const startOfHour = (date) => {
   const result = new Date(date);
@@ -191,6 +288,14 @@ const getDeviceHistoryData = async ({ deviceId, userId, range }) => {
     0
   );
 
+  let dryDownForecast = null;
+  if (rangeConfig.interval === "hour" && rows.length >= 3) {
+    const dev = await deviceModel
+      .findDeviceByIdAndUserId(deviceId, userId)
+      .catch(() => null);
+    dryDownForecast = computeDryDownForecast(rows, dev?.threshold ?? 30);
+  }
+
   return {
     deviceId,
     range,
@@ -198,6 +303,7 @@ const getDeviceHistoryData = async ({ deviceId, userId, range }) => {
     from: rangeConfig.from,
     to: rangeConfig.to,
     totalSamples,
+    dryDownForecast,
     summary: {
       temperature: calculateSummary(
         rows,
@@ -232,5 +338,6 @@ module.exports = {
   getRangeConfig,
   formatHistoryRow,
   calculateSummary,
+  computeDryDownForecast,
   getDeviceHistoryData,
 };

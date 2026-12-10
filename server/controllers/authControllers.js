@@ -1,6 +1,8 @@
 const crypto = require("crypto");
 const userModel = require('../model/user.model');
 const refreshTokenModel = require('../model/refreshToken.model');
+const inviteCodeModel = require('../model/inviteCode.model');
+const { recordAuditLog } = require('../model/auditLog.model');
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const {
@@ -32,9 +34,11 @@ const isValidInviteCode = (candidate) => {
   });
 };
 
-exports.registerConfig = (req, res) => {
+exports.registerConfig = async (req, res) => {
+  const envCount = getAllowedInviteCodes().length;
+  const dbCount = await inviteCodeModel.countActiveDbInviteCodes();
   return res.json({
-    inviteCodeRequired: getAllowedInviteCodes().length > 0,
+    inviteCodeRequired: envCount > 0 || dbCount > 0,
   });
 };
 
@@ -43,10 +47,21 @@ exports.register = async (req, res) => {
     const { email, name, pwd, inviteCode } = req.body || {};
     const role = "user";
 
-    if (getAllowedInviteCodes().length > 0 && !isValidInviteCode(inviteCode)) {
-      return res.status(403).json({
-        message: "Mã mời đăng ký không hợp lệ hoặc đã hết hạn.",
-      });
+    const envRequired = getAllowedInviteCodes().length > 0;
+    const dbCount = await inviteCodeModel.countActiveDbInviteCodes();
+    const inviteRequired = envRequired || dbCount > 0;
+
+    if (inviteRequired) {
+      const matchedEnv = envRequired && isValidInviteCode(inviteCode);
+      const matchedDb = !matchedEnv
+        ? await inviteCodeModel.consumeDbInviteCode(inviteCode)
+        : false;
+
+      if (!matchedEnv && !matchedDb) {
+        return res.status(403).json({
+          message: "Mã mời đăng ký không hợp lệ, đã hết lượt hoặc đã hết hạn.",
+        });
+      }
     }
 
     if (!email || !name || !pwd) {
@@ -104,12 +119,19 @@ exports.login = async (req, res) => {
         .json({ message: "Email and password are required." });
     }
 
-    // 1. Tìm user
-    const userRows = await userModel.findUserByEmail(email);
+    // 1. Tìm user (chuẩn hóa email trim + lowercase)
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const userRows = await userModel.findUserByEmail(normalizedEmail);
 
     if (userRows.length === 0) return res.sendStatus(401);
 
     const foundUser = userRows[0];
+
+    if (foundUser.is_active === 0 || foundUser.is_active === false) {
+      return res.status(403).json({
+        message: "Tài khoản của bạn đã bị tạm khóa bởi quản trị viên.",
+      });
+    }
 
     // 2. Check password
     const match = await bcrypt.compare(pwd, foundUser.password);

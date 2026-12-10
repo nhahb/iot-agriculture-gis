@@ -15,6 +15,12 @@ router.post(
   fieldControllers.locatePointInField
 );
 router.get(
+  "/:id/weather",
+  verifyJWT,
+  readApiLimiter,
+  fieldControllers.getFieldWeather
+);
+router.get(
   "/:id/heatmap-timeline",
   verifyJWT,
   readApiLimiter,

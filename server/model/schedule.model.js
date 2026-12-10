@@ -147,7 +147,9 @@ const findEnabledSchedulesWithDevice = async () => {
       d.name AS device_name,
       d.field_id,
       d.irrigation_mode,
-      f.user_id AS owner_user_id
+      f.user_id AS owner_user_id,
+      f.rain_skip_enabled,
+      ST_AsGeoJSON(f.geometry) AS field_geometry
     FROM irrigation_schedules s
     INNER JOIN devices d ON d.id = s.device_id
     INNER JOIN fields f ON f.id = d.field_id

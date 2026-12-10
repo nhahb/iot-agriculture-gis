@@ -193,11 +193,19 @@ export default function Reports() {
   const summary = report?.pump?.summary || {
     totalRuns: 0,
     totalDurationSeconds: 0,
+    totalWaterLiters: 0,
+    totalEnergyKwh: 0,
+    estimatedEnergyCostVnd: 0,
     activeDevices: 0,
     manualRuns: 0,
     autoRuns: 0,
     scheduleRuns: 0,
   };
+
+  const formattedWater =
+    summary.totalWaterLiters >= 1000
+      ? `${(summary.totalWaterLiters / 1000).toFixed(2)} m³`
+      : `${summary.totalWaterLiters} L`;
 
   const autoRatio =
     summary.totalRuns > 0
@@ -310,28 +318,27 @@ export default function Reports() {
 
           <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
-              <span>Tỷ lệ tự động / lịch</span>
-              <Zap className="size-4 text-green" />
+              <span>Lượng nước tưới ước tính</span>
+              <Droplets className="size-4 text-water" />
             </div>
-            <div className="num mt-2 font-display text-2xl font-semibold text-ink">
-              {autoRatio}%
+            <div className="num mt-2 font-display text-2xl font-semibold text-water">
+              {formattedWater}
             </div>
             <p className="mt-1 text-xs text-ink-muted">
-              Thủ công: {summary.manualRuns} · Tự động:{" "}
-              {summary.autoRuns + summary.scheduleRuns}
+              Tính theo lưu lượng bơm (L/phút)
             </p>
           </div>
 
           <div className="rounded-card border border-rule bg-paper-2 p-4">
             <div className="flex items-center justify-between text-xs text-ink-muted">
-              <span>Thiết bị có vận hành</span>
-              <Droplets className="size-4 text-ink-muted" />
+              <span>Điện năng & Chi phí</span>
+              <Zap className="size-4 text-warn" />
             </div>
             <div className="num mt-2 font-display text-2xl font-semibold text-ink">
-              {summary.activeDevices}
+              {summary.totalEnergyKwh} kWh
             </div>
             <p className="mt-1 text-xs text-ink-muted">
-              Thiết bị ghi nhận lịch sử bơm
+              ~{(summary.estimatedEnergyCostVnd || 0).toLocaleString("vi-VN")} đ · Tự động {autoRatio}%
             </p>
           </div>
         </section>

@@ -16,6 +16,9 @@ const useDeviceHistory = () => {
   const [totalSamples, setTotalSamples] =
     useState(0);
 
+  const [dryDownForecast, setDryDownForecast] =
+    useState(null);
+
   const [loading, setLoading] =
     useState(false);
 
@@ -50,6 +53,10 @@ const fetchDeviceHistory = async ({
       response.data.totalSamples
     );
 
+    setDryDownForecast(
+      response.data.dryDownForecast ?? null
+    );
+
     return response.data;
   } finally {
     setLoading(false);
@@ -61,6 +68,7 @@ const fetchDeviceHistory = async ({
     setHistorySummary(null);
     setHistoryDevice(null);
     setTotalSamples(0);
+    setDryDownForecast(null);
   };
 
   return {
@@ -68,6 +76,7 @@ const fetchDeviceHistory = async ({
     historySummary,
     historyDevice,
     totalSamples,
+    dryDownForecast,
     loading,
     fetchDeviceHistory,
     clearDeviceHistory

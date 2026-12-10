@@ -3,9 +3,9 @@ const pool = require("./db");
 const findUserByEmail = async (email) => {
   const [row] = await pool.execute(
     `
-    SELECT id, name, password, role
+    SELECT id, name, password, role, is_active
     FROM users
-    WHERE email = ?
+    WHERE LOWER(email) = LOWER(?)
     `,
     [email]
   );

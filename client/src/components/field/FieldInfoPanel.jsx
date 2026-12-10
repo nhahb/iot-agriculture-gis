@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  CloudRain,
   LoaderCircle,
   MapPinned,
   Pencil,
   Plus,
   Power,
   Ruler,
+  Sun,
   Trash2,
   X,
   Zap,
@@ -76,6 +78,37 @@ const FieldInfoPanel = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [batchActionBusy, setBatchActionBusy] = useState(null);
+  const [weatherData, setWeatherData] = useState(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+
+  const selectedFieldId = selectedField?.properties?.id;
+
+  useEffect(() => {
+    if (!selectedFieldId) {
+      setWeatherData(null);
+      return;
+    }
+
+    let cancelled = false;
+    setWeatherLoading(true);
+    axiosPrivate
+      .get(`/field/${selectedFieldId}/weather`)
+      .then((res) => {
+        if (!cancelled) {
+          setWeatherData(res.data?.weather || null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setWeatherData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setWeatherLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [axiosPrivate, selectedFieldId]);
 
   if (!selectedField) return null;
 
@@ -313,6 +346,67 @@ const FieldInfoPanel = ({
                   Xóa
                 </Button>
               </div>
+
+              {/* Open-Meteo Weather & Rain Skip Mini Widget */}
+              {(weatherLoading || weatherData) && (
+                <div className="space-y-1.5 rounded-card border border-rule bg-paper-2 p-2.5 text-xs">
+                  {weatherLoading ? (
+                    <div className="flex items-center gap-1.5 text-ink-muted">
+                      <LoaderCircle className="size-3 animate-spin" />
+                      <span>Đang tải dự báo thời tiết…</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-medium text-ink">
+                          {weatherData.rainNext6hMm > 0 ? (
+                            <CloudRain className="size-3.5 text-water" />
+                          ) : (
+                            <Sun className="size-3.5 text-warn" />
+                          )}
+                          <span className="num">
+                            {weatherData.current?.temperature}°C
+                          </span>{" "}
+                          · {weatherData.current?.label}
+                        </span>
+                        <span className="num text-[11px] text-ink-muted">
+                          Mưa 6h: {weatherData.rainNext6hMm}mm
+                        </span>
+                      </div>
+
+                      {weatherData.rainSkipRecommended && (
+                        <p className="rounded-pill border border-water-rule bg-water-soft px-2 py-0.5 text-[11px] font-medium text-water">
+                          Rain Skip: Dự báo mưa {weatherData.maxRainProbNext6h}%
+                          — lịch tưới sẽ tự hoãn
+                        </p>
+                      )}
+
+                      {Array.isArray(weatherData.daily) &&
+                        weatherData.daily.length > 0 && (
+                          <div className="grid grid-cols-3 gap-1 pt-0.5 text-center text-[10px]">
+                            {weatherData.daily.slice(0, 3).map((day) => (
+                              <div
+                                key={day.date}
+                                className="rounded-lg border border-rule bg-paper px-1 py-1"
+                              >
+                                <div className="num font-medium text-ink">
+                                  {day.date.slice(5)}
+                                </div>
+                                <div className="num text-ink-muted">
+                                  {Math.round(day.tempMin)}–
+                                  {Math.round(day.tempMax)}°C
+                                </div>
+                                <div className="num text-water">
+                                  {day.precipitationMm}mm · ET₀ {day.et0Mm}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Quick Group Control for Field */}
               <div className="space-y-1.5 border-t border-rule pt-2.5">

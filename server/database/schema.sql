@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   plan ENUM('free', 'pro', 'enterprise') NOT NULL DEFAULT 'free',
   password VARCHAR(255) NOT NULL,
   role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS fields (
   crop_stage VARCHAR(64) NULL,
   soil_type VARCHAR(64) NULL,
   irrigation_type VARCHAR(48) NULL,
+  rain_skip_enabled TINYINT(1) NOT NULL DEFAULT 1,
   area_m2 DECIMAL(12,2) NULL,
   notes TEXT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -79,6 +81,7 @@ CREATE TABLE IF NOT EXISTS devices (
   pump_power_w INT NULL,
   install_date DATE NULL,
   last_seen_at DATETIME NULL,
+  rssi INT NULL,
   description VARCHAR(255) NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'offline',
   location POINT NOT NULL,
@@ -201,4 +204,38 @@ CREATE TABLE IF NOT EXISTS irrigation_schedules (
   CONSTRAINT fk_schedules_user
     FOREIGN KEY (user_id) REFERENCES users(id)
     ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. Mã mời đăng ký động (quản lý trực tiếp trên trang Admin)
+CREATE TABLE IF NOT EXISTS invite_codes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(64) NOT NULL,
+  max_uses INT NOT NULL DEFAULT 1,
+  used_count INT NOT NULL DEFAULT 0,
+  expires_at DATETIME NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT NULL,
+  note VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_invite_codes_code (code),
+  CONSTRAINT fk_invite_codes_creator
+    FOREIGN KEY (created_by) REFERENCES users(id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. Nhật ký quản trị & thao tác quan trọng (Audit Logs)
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  action VARCHAR(80) NOT NULL,
+  target_type VARCHAR(48) NULL,
+  target_id VARCHAR(64) NULL,
+  details TEXT NULL,
+  ip_address VARCHAR(64) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_audit_logs_time (created_at),
+  INDEX idx_audit_logs_user (user_id),
+  CONSTRAINT fk_audit_logs_user
+    FOREIGN KEY (user_id) REFERENCES users(id)
+    ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

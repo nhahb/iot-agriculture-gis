@@ -12,7 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download } from "lucide-react";
+import { Download, Droplets } from "lucide-react";
 import { toast } from "sonner";
 import useDeviceHistory from "@/hooks/useDeviceHistory";
 
@@ -86,6 +86,7 @@ const DeviceHistory = ({ deviceId, deviceName }) => {
     historyData,
     historySummary,
     totalSamples,
+    dryDownForecast,
     loading,
     fetchDeviceHistory,
   } = useDeviceHistory();
@@ -250,6 +251,33 @@ const DeviceHistory = ({ deviceId, deviceName }) => {
       </CardHeader>
 
       <CardContent className="space-y-5 pt-5">
+        {!loading && dryDownForecast && selectedRange === "24h" && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-card border px-3.5 py-2.5 text-xs ${
+              dryDownForecast.status === "below_threshold"
+                ? "border-error-rule bg-error-soft text-error"
+                : dryDownForecast.status === "drying"
+                  ? "border-warn-rule bg-warn-soft text-warn"
+                  : "border-green-rule bg-green-soft text-green"
+            }`}
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <Droplets className="size-3.5 shrink-0" />
+              {dryDownForecast.status === "below_threshold"
+                ? `Độ ẩm đất hiện (${dryDownForecast.currentMoisture}%) đã dưới ngưỡng ${dryDownForecast.threshold}% — cần tưới ngay.`
+                : dryDownForecast.status === "drying"
+                  ? `Dự đoán đất khô: dự kiến chạm ngưỡng ${dryDownForecast.threshold}% sau ~${dryDownForecast.hoursUntilThreshold} giờ (tốc độ ${dryDownForecast.slopePerHour}%/giờ).`
+                  : `Độ ẩm đất đang ổn định (${dryDownForecast.currentMoisture}% / ngưỡng ${dryDownForecast.threshold}%).`}
+            </span>
+            {dryDownForecast.estimatedReachAt &&
+              dryDownForecast.status === "drying" && (
+                <span className="num opacity-90">
+                  Khoảng {formatDateTime(dryDownForecast.estimatedReachAt)}
+                </span>
+              )}
+          </div>
+        )}
+
         {loading ? (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

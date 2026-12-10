@@ -4,6 +4,8 @@ const userModel = require("../model/user.model");
 const fieldModel = require("../model/field.model");
 const deviceModel = require("../model/device.model");
 const { getQuotaLimits } = require("../config/env");
+const { isStrongPassword } = require("../middlewares/validators");
+const { recordAuditLog } = require("../model/auditLog.model");
 const {
   isValidEmail,
   isValidPhone,
@@ -95,13 +97,10 @@ exports.changePassword = async (req, res) => {
     });
   }
 
-  if (
-    typeof newPassword !== "string" ||
-    newPassword.length < 6 ||
-    newPassword.length > 32
-  ) {
+  if (!isStrongPassword(newPassword)) {
     return res.status(400).json({
-      message: "Mật khẩu mới phải từ 6 đến 32 ký tự",
+      message:
+        "Mật khẩu mới phải từ 8–24 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt (!@#$%)",
     });
   }
 
@@ -138,6 +137,14 @@ exports.changePassword = async (req, res) => {
         .execute(`DELETE FROM refresh_tokens WHERE user_id = ?`, [req.id])
         .catch(() => {});
     }
+
+    recordAuditLog({
+      userId: req.id,
+      action: "user.change_password",
+      targetType: "user",
+      targetId: req.id,
+      ipAddress: req.ip,
+    }).catch(() => {});
 
     return res.json({
       message: "Đổi mật khẩu thành công (các phiên đăng nhập khác đã được đăng xuất)",
