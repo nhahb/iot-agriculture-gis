@@ -10,7 +10,8 @@
     "test": "node --test tests/*.test.js",
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "create-admin": "node database/createAdmin.js"
+    "create-admin": "node database/createAdmin.js",
+    "seed-demo": "node database/seedDemo.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
